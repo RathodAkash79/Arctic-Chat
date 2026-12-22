@@ -6,7 +6,14 @@ import { createClient } from '@/lib/supabase/client';
 import { decryptMessage } from '@/lib/crypto';
 import type { ChatListItem, ChatParticipant, User } from '@/types';
 
-export function useChats(currentUserId?: string) {
+let chatsChannelSeq = 0;
+
+interface UseChatsOptions {
+  subscribe?: boolean;
+}
+
+export function useChats(currentUserId?: string, options: UseChatsOptions = {}) {
+  const { subscribe = false } = options;
   const supabase = createClient();
   const queryClient = useQueryClient();
 
@@ -80,24 +87,34 @@ export function useChats(currentUserId?: string) {
     },
   });
 
-  // Realtime chat updates
+  // Realtime chat updates — only mounted once (subscribe: true) with unique topic
   useEffect(() => {
-    if (!currentUserId) return;
-    const channel = supabase
-      .channel(`chats-list-${currentUserId}`)
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'chats' },
-        () => {
-          queryClient.invalidateQueries({ queryKey: ['chats', currentUserId] });
-        }
-      )
-      .subscribe();
+    if (!subscribe || !currentUserId) return;
+
+    const topic = `chats-list-${currentUserId}-${++chatsChannelSeq}`;
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+
+    try {
+      channel = supabase
+        .channel(topic)
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'chats' },
+          () => {
+            queryClient.invalidateQueries({ queryKey: ['chats', currentUserId] });
+          }
+        )
+        .subscribe();
+    } catch (err) {
+      console.warn('[useChats] Realtime subscription skipped:', err);
+    }
 
     return () => {
-      supabase.removeChannel(channel);
+      if (channel) {
+        supabase.removeChannel(channel);
+      }
     };
-  }, [currentUserId, queryClient, supabase]);
+  }, [subscribe, currentUserId, queryClient, supabase]);
 
   const createDM = useMutation({
     mutationFn: async (targetUser: User) => {
@@ -153,6 +170,7 @@ export function useChats(currentUserId?: string) {
   return {
     chats: chatsQuery.data ?? [],
     isLoading: chatsQuery.isLoading,
+    error: chatsQuery.error as Error | null,
     createDM,
     createGroup,
     togglePin,

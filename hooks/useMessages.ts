@@ -28,6 +28,7 @@ export function useMessages(chatId: string | null, currentUser: User | null) {
   const queryClient = useQueryClient();
   const setTypingForChat = useUIStore((s) => s.setTypingForChat);
   const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
 
   const queryKey = ['messages', chatId];
 
@@ -65,99 +66,124 @@ export function useMessages(chatId: string | null, currentUser: User | null) {
   useEffect(() => {
     if (!chatId || !currentUser) return;
 
-    const channel = supabase
-      .channel(`room:${chatId}`)
-      .on(
-        'postgres_changes',
-        {
-          event: 'INSERT',
-          schema: 'public',
-          table: 'messages',
-          filter: `chat_id=eq.${chatId}`,
-        },
-        async (payload) => {
-          const raw = payload.new as Message;
-          const decryptedText = raw.is_deleted ? '[deleted]' : await decryptMessage(raw.text);
-          const { data: sender } = await supabase
-            .from('users')
-            .select('id, display_name, pfp_url, role, role_weight')
-            .eq('id', raw.sender_id)
-            .maybeSingle();
+    const topic = `room:${chatId}`;
+    let cancelled = false;
 
-          const incoming: Message = {
-            ...raw,
-            text: decryptedText,
-            sender: (sender as User) || undefined,
-          };
+    const init = async () => {
+      try {
+        const existing = supabase
+          .getChannels()
+          .filter((c) => c.topic === `realtime:${topic}`);
+        for (const ch of existing) {
+          await supabase.removeChannel(ch);
+        }
+        if (cancelled) return;
 
-          queryClient.setQueryData<InfiniteData<Message[]>>(queryKey, (old) => {
-            if (!old) return old;
-            const exists = old.pages.some((p) => p.some((m) => m.id === incoming.id));
-            if (exists) {
-              return {
-                ...old,
-                pages: old.pages.map((p) =>
-                  p.map((m) => (m.id === incoming.id ? incoming : m))
-                ),
+        const channel = supabase
+          .channel(topic)
+          .on(
+            'postgres_changes',
+            {
+              event: 'INSERT',
+              schema: 'public',
+              table: 'messages',
+              filter: `chat_id=eq.${chatId}`,
+            },
+            async (payload) => {
+              const raw = payload.new as Message;
+              const decryptedText = raw.is_deleted ? '[deleted]' : await decryptMessage(raw.text);
+              const { data: sender } = await supabase
+                .from('users')
+                .select('id, display_name, pfp_url, role, role_weight')
+                .eq('id', raw.sender_id)
+                .maybeSingle();
+
+              const incoming: Message = {
+                ...raw,
+                text: decryptedText,
+                sender: (sender as User) || undefined,
               };
-            }
-            const pages = [...old.pages];
-            const lastIdx = pages.length - 1;
-            pages[lastIdx] = [...pages[lastIdx], incoming];
-            return { ...old, pages };
-          });
-        }
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: 'UPDATE',
-          schema: 'public',
-          table: 'messages',
-          filter: `chat_id=eq.${chatId}`,
-        },
-        async (payload) => {
-          const raw = payload.new as Message;
-          const decryptedText = raw.is_deleted ? '[deleted]' : await decryptMessage(raw.text);
-          queryClient.setQueryData<InfiniteData<Message[]>>(queryKey, (old) => {
-            if (!old) return old;
-            return {
-              ...old,
-              pages: old.pages.map((p) =>
-                p.map((m) =>
-                  m.id === raw.id
-                    ? { ...m, ...raw, text: decryptedText }
-                    : m
-                )
-              ),
-            };
-          });
-        }
-      )
-      .on('broadcast', { event: 'typing' }, ({ payload }) => {
-        const senderId = payload?.userId as string | undefined;
-        const isTyping = Boolean(payload?.isTyping);
-        if (!senderId || senderId === currentUser.id) return;
 
-        const prev = useUIStore.getState().typingByChat[chatId] || [];
-        const next = isTyping
-          ? Array.from(new Set([...prev, senderId]))
-          : prev.filter((id) => id !== senderId);
-        setTypingForChat(chatId, next);
-      })
-      .subscribe();
+              queryClient.setQueryData<InfiniteData<Message[]>>(queryKey, (old) => {
+                if (!old) return old;
+                const exists = old.pages.some((p) => p.some((m) => m.id === incoming.id));
+                if (exists) {
+                  return {
+                    ...old,
+                    pages: old.pages.map((p) =>
+                      p.map((m) => (m.id === incoming.id ? incoming : m))
+                    ),
+                  };
+                }
+                const pages = [...old.pages];
+                const lastIdx = pages.length - 1;
+                pages[lastIdx] = [...pages[lastIdx], incoming];
+                return { ...old, pages };
+              });
+            }
+          )
+          .on(
+            'postgres_changes',
+            {
+              event: 'UPDATE',
+              schema: 'public',
+              table: 'messages',
+              filter: `chat_id=eq.${chatId}`,
+            },
+            async (payload) => {
+              const raw = payload.new as Message;
+              const decryptedText = raw.is_deleted ? '[deleted]' : await decryptMessage(raw.text);
+              queryClient.setQueryData<InfiniteData<Message[]>>(queryKey, (old) => {
+                if (!old) return old;
+                return {
+                  ...old,
+                  pages: old.pages.map((p) =>
+                    p.map((m) =>
+                      m.id === raw.id
+                        ? { ...m, ...raw, text: decryptedText }
+                        : m
+                    )
+                  ),
+                };
+              });
+            }
+          )
+          .on('broadcast', { event: 'typing' }, ({ payload }) => {
+            const senderId = payload?.userId as string | undefined;
+            const isTyping = Boolean(payload?.isTyping);
+            if (!senderId || senderId === currentUser.id) return;
+
+            const prev = useUIStore.getState().typingByChat[chatId] || [];
+            const next = isTyping
+              ? Array.from(new Set([...prev, senderId]))
+              : prev.filter((id) => id !== senderId);
+            setTypingForChat(chatId, next);
+          })
+          .subscribe();
+
+        channelRef.current = channel;
+      } catch (err) {
+        console.warn('[useMessages] Realtime subscription skipped:', err);
+      }
+    };
+
+    init();
 
     return () => {
+      cancelled = true;
       setTypingForChat(chatId, []);
-      supabase.removeChannel(channel);
+      if (channelRef.current) {
+        supabase.removeChannel(channelRef.current);
+        channelRef.current = null;
+      }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chatId, currentUser?.id]);
 
   const sendTyping = useCallback(
     (isTyping: boolean) => {
-      if (!chatId || !currentUser) return;
-      supabase.channel(`room:${chatId}`).send({
+      if (!chatId || !currentUser || !channelRef.current) return;
+      channelRef.current.send({
         type: 'broadcast',
         event: 'typing',
         payload: { userId: currentUser.id, isTyping },
@@ -166,7 +192,7 @@ export function useMessages(chatId: string | null, currentUser: User | null) {
       if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
       if (isTyping) {
         typingTimerRef.current = setTimeout(() => {
-          supabase.channel(`room:${chatId}`).send({
+          channelRef.current?.send({
             type: 'broadcast',
             event: 'typing',
             payload: { userId: currentUser.id, isTyping: false },
@@ -174,7 +200,7 @@ export function useMessages(chatId: string | null, currentUser: User | null) {
         }, 3000);
       }
     },
-    [chatId, currentUser, supabase]
+    [chatId, currentUser]
   );
 
   const sendMessage = useMutation({

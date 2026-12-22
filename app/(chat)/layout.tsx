@@ -17,7 +17,7 @@ export default function ChatLayout({ children }: { children: ReactNode }) {
   const chatId = params?.chatId ?? null;
 
   const { currentUser, isLoading, error, refetchUser, signOut } = useCurrentUser();
-  const { chats, togglePin } = useChats(currentUser?.id);
+  const { chats, togglePin } = useChats(currentUser?.id, { subscribe: true });
   usePresence(currentUser?.id);
 
   const setActiveChatId = useUIStore((s) => s.setActiveChatId);
