@@ -317,19 +317,7 @@ export default function MessageInput({
                 callerGroupRole || 'member',
                 currentUser.role_weight,
                 participants,
-                selectedMentions,
-                async (urls) => {
-                    const { data: { session } } = await supabase.auth.getSession();
-                    if (!session) return;
-                    await fetch('/api/media/delete', {
-                        method: 'POST',
-                        body: JSON.stringify({ keys: urls }),
-                        headers: {
-                            'Content-Type': 'application/json',
-                            'Authorization': `Bearer ${session.access_token}`
-                        }
-                    });
-                }
+                selectedMentions
             );
             onSystemMessage?.(result.systemText || result.message);
 
@@ -351,7 +339,7 @@ export default function MessageInput({
             return;
         }
 
-        if (!trimmed && !mediaFile) return;
+        if (!trimmed) return;
         uploadAndSend(trimmed);
     };
 
@@ -370,30 +358,7 @@ export default function MessageInput({
     };
 
     const uploadAndSend = async (finalText: string) => {
-        let mediaUrl: string | undefined;
-
-        if (mediaFile) {
-            setUploading(true);
-            try {
-                const formData = new FormData();
-                formData.append('file', mediaFile, 'image.webp');
-                formData.append('purpose', 'chat');
-                const res = await fetch('/api/upload', { method: 'POST', body: formData });
-                const data = await res.json();
-                if (data.url) {
-                    mediaUrl = data.url;
-                } else {
-                    setUploading(false);
-                    return;
-                }
-            } catch {
-                setUploading(false);
-                return;
-            }
-            setUploading(false);
-        }
-
-        onSend(finalText, mediaUrl, undefined, isDisappearing, selectedMentions.length > 0 ? selectedMentions : undefined);
+        onSend(finalText, undefined, undefined, isDisappearing, selectedMentions.length > 0 ? selectedMentions : undefined);
 
         // Update slowmode if applicable
         const currentChat = useAppStore.getState().currentChat;
@@ -581,12 +546,12 @@ export default function MessageInput({
             )}
 
             <div className={styles.inputWrapper}>
-                {/* Attach Button */}
+                {/* Attach Button (disabled while external storage is unavailable) */}
                 <button
                     className={styles.attachBtn}
                     onClick={() => fileInputRef.current?.click()}
-                    disabled={compressing || uploading || isWorkspace || !!activeCommand}
-                    title="Attach image"
+                    disabled={true}
+                    title="Media uploads are currently disabled"
                 >
                     <Paperclip size={18} />
                 </button>

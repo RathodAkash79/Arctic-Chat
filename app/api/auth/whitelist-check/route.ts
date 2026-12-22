@@ -1,53 +1,42 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase';
 
 /**
  * GET /api/auth/whitelist-check?email=xxx@xxx.com
- * Check if an email is whitelisted (for testing/debugging)
+ * Check if an email is whitelisted
  * 
  * POST /api/auth/whitelist-check
- * Add an email to whitelist (admin only) - REQUIRES valid service role key in auth header
+ * Add an email to whitelist (admin 'god' role only)
  */
 
 export async function GET(request: NextRequest) {
   const searchParams = request.nextUrl.searchParams;
-  const email = searchParams.get('email');
+  const email = searchParams.get('email')?.toLowerCase().trim();
 
-  if (!email) {
+  if (!email || !email.includes('@')) {
     return NextResponse.json(
-      { error: 'Email parameter is required' },
+      { error: 'Valid email parameter is required' },
       { status: 400 }
     );
   }
 
   try {
     const supabase = createServerClient();
-    
-    // Check whitelist (case-insensitive)
+
     const { data, error } = await supabase
       .from('whitelist')
-      .select('*')
-      .ilike('email', email.toLowerCase().trim())
-      .single();
+      .select('id')
+      .ilike('email', email)
+      .maybeSingle();
 
     if (error) {
       console.error('Whitelist check error:', error);
-      return NextResponse.json(
-        {
-          whitelisted: false,
-          email: email.toLowerCase().trim(),
-          message: 'Email not found in whitelist',
-        },
-        { status: 200 }
-      );
+      return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
     }
 
     return NextResponse.json(
-      {
-        whitelisted: true,
-        email: data.email,
-        added_at: data.created_at,
-      },
+      { whitelisted: Boolean(data) },
       { status: 200 }
     );
   } catch (error) {
@@ -61,41 +50,59 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
-    const { email } = body;
-
-    if (!email) {
+    const authHeader = request.headers.get('authorization');
+    if (!authHeader?.startsWith('Bearer ')) {
       return NextResponse.json(
-        { error: 'Email is required' },
-        { status: 400 }
+        { error: 'Unauthorized' },
+        { status: 401 }
       );
+    }
+    const token = authHeader.slice(7);
+
+    const supabaseAuth = createClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+    );
+    const { data: { user }, error: authError } = await supabaseAuth.auth.getUser(token);
+    if (authError || !user) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
     const supabase = createServerClient();
 
-    // Get current user to verify they're an admin
-    const authHeader = request.headers.get('authorization');
-    if (!authHeader) {
+    // Verify caller has admin ('god') role
+    const { data: caller, error: callerError } = await supabase
+      .from('users')
+      .select('role')
+      .eq('id', user.id)
+      .single();
+
+    if (callerError || caller?.role !== 'god') {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
+
+    const body = await request.json();
+    const email = typeof body?.email === 'string' ? body.email.toLowerCase().trim() : '';
+
+    if (!email || !email.includes('@')) {
       return NextResponse.json(
-        { error: 'Unauthorized - No auth header' },
-        { status: 401 }
+        { error: 'Valid email is required' },
+        { status: 400 }
       );
     }
 
-    // Add email to whitelist
     const { data, error } = await supabase
       .from('whitelist')
       .insert({
-        email: email.toLowerCase().trim(),
-        added_by: null, // In production, get from current user
+        email,
+        added_by: user.id,
       })
-      .select()
+      .select('email, created_at')
       .single();
 
     if (error) {
       console.error('Whitelist insert error:', error);
-      
-      // Check if email already exists
+
       if (error.message.includes('duplicate') || error.code === '23505') {
         return NextResponse.json(
           { error: 'Email already exists in whitelist' },

@@ -24,37 +24,23 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
 // which revives the internal fetch transport and gets a fresh access token.
 if (typeof window !== 'undefined') {
   let isRefreshing = false;
-  let hiddenAt: number | null = null;
-  const RELOAD_THRESHOLD_MS = 30 * 1000; // 30 seconds
 
   document.addEventListener('visibilitychange', async () => {
-    if (document.visibilityState === 'hidden') {
-      hiddenAt = Date.now();
-    } else if (document.visibilityState === 'visible') {
-      // If the user was away for more than the threshold, reload the entire page
-      if (hiddenAt && Date.now() - hiddenAt > RELOAD_THRESHOLD_MS) {
-        console.log('[Tab recovery] Away for > 30 seconds, reloading page as requested.');
-        window.location.reload();
-        return;
-      }
-      hiddenAt = null;
-
-      if (!isRefreshing) {
-        isRefreshing = true;
-        try {
-          const { data, error } = await supabase.auth.refreshSession();
-          if (error) {
-            console.warn('[Tab recovery] Session refresh failed:', error.message);
-          } else {
-            console.log('[Tab recovery] Session refreshed, token valid until:',
-              data.session?.expires_at ? new Date(data.session.expires_at * 1000).toLocaleTimeString() : 'unknown'
-            );
-          }
-        } catch (err) {
-          console.warn('[Tab recovery] refreshSession error:', err);
-        } finally {
-          isRefreshing = false;
+    if (document.visibilityState === 'visible' && !isRefreshing) {
+      isRefreshing = true;
+      try {
+        const { data, error } = await supabase.auth.refreshSession();
+        if (error) {
+          console.warn('[Tab recovery] Session refresh failed:', error.message);
+        } else if (data.session?.expires_at) {
+          console.log('[Tab recovery] Session refreshed');
         }
+        // Ensure realtime socket reconnects cleanly after backgrounding
+        supabase.realtime.connect();
+      } catch (err) {
+        console.warn('[Tab recovery] refreshSession error:', err);
+      } finally {
+        isRefreshing = false;
       }
     }
   });

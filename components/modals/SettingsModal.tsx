@@ -115,29 +115,7 @@ export default function SettingsModal() {
         setSavingName(true);
         setNameError('');
 
-        let pfpUrl = currentUser.pfp_url;
-
-        if (avatarBase64) {
-            try {
-                const avatarBlob = await base64ToBlob(avatarBase64);
-                const formData = new FormData();
-                formData.append('file', avatarBlob, 'profile-avatar.webp');
-                formData.append('purpose', 'profile');
-
-                const res = await fetch('/api/upload', { method: 'POST', body: formData });
-                const data = await res.json();
-                if (data.url) {
-                    pfpUrl = data.url;
-                } else {
-                    throw new Error('Upload failed');
-                }
-            } catch (err) {
-                console.error("Failed to upload avatar:", err);
-                setNameError('Failed to upload avatar');
-                setSavingName(false);
-                return;
-            }
-        }
+        const pfpUrl = currentUser.pfp_url;
 
         const { error } = await supabase
             .from('users')
@@ -172,12 +150,17 @@ export default function SettingsModal() {
         setFeedbackError('');
 
         try {
+            const { data: { session } } = await supabase.auth.getSession();
+            if (!session) throw new Error('Not authenticated');
+
             const encrypted = await encryptMessage(feedbackText.trim());
             const res = await fetch('/api/feedback', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${session.access_token}`,
+                },
                 body: JSON.stringify({
-                    userId: currentUser.id,
                     message: encrypted,
                 }),
             });

@@ -112,34 +112,8 @@ export default function SetupProfilePage() {
       return;
     }
 
-    if (!pfpFile) {
-      setError('Profile picture is required.');
-      setLoading(false);
-      return;
-    }
-
     try {
-      let pfpUrl = '';
-
-      // Upload profile picture if provided
-      if (pfpFile) {
-        const formData = new FormData();
-        formData.append('file', pfpFile);
-        formData.append('purpose', 'profile');
-
-        const uploadResponse = await fetch('/api/upload', {
-          method: 'POST',
-          body: formData,
-        });
-
-        if (!uploadResponse.ok) {
-          const errorData = await uploadResponse.json();
-          throw new Error(errorData.error || 'Image upload failed.');
-        }
-
-        const uploadData = await uploadResponse.json();
-        pfpUrl = uploadData.url;
-      }
+      const pfpUrl = '';
 
       // Get user email from auth
       const { data: { user } } = await supabase.auth.getUser();

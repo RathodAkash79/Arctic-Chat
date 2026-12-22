@@ -20,23 +20,9 @@ function withTimeout<T>(promise: PromiseLike<T>, ms: number): Promise<T> {
     ]);
 }
 
-// ── Helper: delete S3 objects via proxy API ───────────────────────────
-async function deleteObjectsFromStorage(urls: string[]) {
-    try {
-        const { data: { session } } = await supabase.auth.getSession();
-        if (!session) return;
-
-        await fetch('/api/media/delete', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${session.access_token}`,
-            },
-            body: JSON.stringify({ keys: urls }),
-        });
-    } catch (err) {
-        console.warn('[Storage] Failed to send delete request:', err);
-    }
+// ── Helper: storage cleanup (disabled — external S3 storage removed) ──
+async function deleteObjectsFromStorage(_urls: string[]) {
+    // No-op: external S3 storage is currently disabled
 }
 
 // ── Offline Queue Management ─────────────────────────────────────────

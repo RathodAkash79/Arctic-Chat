@@ -154,24 +154,6 @@ export default function MessageBubble({
     const handleDelete = useCallback(async () => {
         if (!canDelete) return;
 
-        // If it has media, delete from storage first
-        if (message.media_url) {
-            try {
-                const { data: { session } } = await supabase.auth.getSession();
-                if (session) {
-                    await fetch('/api/media/delete', {
-                        method: 'POST',
-                        body: JSON.stringify({ keys: [message.media_url] }),
-                        headers: {
-                            'Content-Type': 'application/json',
-                            'Authorization': `Bearer ${session.access_token}`
-                        }
-                    });
-                }
-            } catch (err) {
-                console.error('Failed to delete media from storage:', err);
-            }
-        }
 
         const { error } = await supabase
             .from('messages')

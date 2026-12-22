@@ -158,17 +158,7 @@ export default function CreateGroupModal({ onClose }: Props) {
         setCreating(true);
 
         try {
-            // Upload avatar if set
-            let pfpUrl: string | null = null;
-            if (groupAvatar) {
-                const avatarBlob = await base64ToBlob(groupAvatar);
-                const formData = new FormData();
-                formData.append('file', avatarBlob, 'group-avatar.webp');
-                formData.append('purpose', 'profile');
-                const res = await fetch('/api/upload', { method: 'POST', body: formData });
-                const data = await res.json();
-                if (data.url) pfpUrl = data.url;
-            }
+            const pfpUrl: string | null = null;
 
             // Use the create_group_chat RPC (SECURITY DEFINER, bypasses RLS)
             const memberIds = selectedMembers.map((m) => m.id);
