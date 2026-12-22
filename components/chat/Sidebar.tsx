@@ -64,22 +64,25 @@ export function Sidebar({ currentUser, chats, onSignOut, onTogglePin }: SidebarP
         <div className="flex items-center gap-1">
           <button
             onClick={() => setNewChatOpen(true)}
+            disabled={!currentUser}
             title="New DM"
-            className="rounded-lg p-2 text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text-primary)]"
+            className="rounded-lg p-2 text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text-primary)] disabled:opacity-40"
           >
             <MessageSquarePlus size={18} />
           </button>
           <button
             onClick={() => setNewGroupOpen(true)}
+            disabled={!currentUser}
             title="New Group"
-            className="rounded-lg p-2 text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text-primary)]"
+            className="rounded-lg p-2 text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text-primary)] disabled:opacity-40"
           >
             <Users size={18} />
           </button>
           <button
             onClick={() => setSettingsOpen(true)}
+            disabled={!currentUser}
             title="Settings"
-            className="rounded-lg p-2 text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text-primary)]"
+            className="rounded-lg p-2 text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text-primary)] disabled:opacity-40"
           >
             <Settings size={18} />
           </button>
@@ -186,7 +189,9 @@ export function Sidebar({ currentUser, chats, onSignOut, onTogglePin }: SidebarP
                     onTogglePin(chat.id, Boolean(chat.is_pinned));
                   }}
                   title={chat.is_pinned ? 'Unpin' : 'Pin'}
-                  className="hidden rounded p-1 text-[var(--text-muted)] hover:text-[var(--accent)] group-hover:block"
+                  className={`rounded p-1.5 text-[var(--text-muted)] hover:text-[var(--accent)] md:opacity-0 md:group-hover:opacity-100 ${
+                    chat.is_pinned ? 'opacity-100 text-[var(--accent)]' : 'opacity-60'
+                  }`}
                 >
                   <Pin size={14} />
                 </button>

@@ -92,6 +92,12 @@ export default function WorkspacePage() {
       </header>
 
       <div className="mx-auto w-full max-w-4xl flex-1 overflow-y-auto p-4 space-y-6">
+        {(tasksQuery.error || createTask.error || updateStatus.error || deleteTask.error) && (
+          <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-2 text-xs text-red-400">
+            {((tasksQuery.error || createTask.error || updateStatus.error || deleteTask.error) as Error).message}
+          </div>
+        )}
+
         <form
           onSubmit={handleSubmit}
           className="space-y-3 rounded-2xl border border-[var(--border-color)] bg-[var(--bg-secondary)] p-4"

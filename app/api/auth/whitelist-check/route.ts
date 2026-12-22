@@ -5,6 +5,10 @@ import { createAdminSupabase } from '@/lib/supabase/admin';
 
 const EmailSchema = z.string().trim().toLowerCase().email();
 
+function escapeLike(input: string): string {
+  return input.replace(/[\\%_]/g, '\\$&');
+}
+
 export async function GET(request: NextRequest) {
   const parsed = EmailSchema.safeParse(request.nextUrl.searchParams.get('email'));
   if (!parsed.success) {
@@ -16,16 +20,22 @@ export async function GET(request: NextRequest) {
     const { data, error } = await admin
       .from('whitelist')
       .select('id')
-      .ilike('email', parsed.data)
+      .ilike('email', escapeLike(parsed.data))
       .maybeSingle();
 
     if (error) {
-      return NextResponse.json({ error: 'Database error' }, { status: 500 });
+      return NextResponse.json(
+        { error: error.message || 'Database error while checking whitelist' },
+        { status: 500 }
+      );
     }
 
     return NextResponse.json({ whitelisted: Boolean(data) });
-  } catch {
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : 'Internal server error' },
+      { status: 500 }
+    );
   }
 }
 

@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { createClient } from '@/lib/supabase/client';
+import { decryptMessage } from '@/lib/crypto';
 import type { ChatListItem, ChatParticipant, User } from '@/types';
 
 export function useChats(currentUserId?: string) {
@@ -48,28 +49,34 @@ export function useChats(currentUserId?: string) {
         byChat.set(p.chat_id, list);
       }
 
-      return (chatsRes.data || [])
-        .map((chat) => {
+      const resolved = await Promise.all(
+        (chatsRes.data || []).map(async (chat) => {
           const participants = byChat.get(chat.id) || [];
           const dmUser =
             chat.type === 'dm'
               ? participants.find((p) => p.user_id !== currentUserId)?.user
               : undefined;
+          const lastMessage = chat.last_message
+            ? await decryptMessage(chat.last_message)
+            : null;
           return {
             ...chat,
+            last_message: lastMessage,
             participants,
             dm_user: dmUser,
             is_pinned: pinMap.get(chat.id) ?? false,
           } as ChatListItem;
         })
-        .sort((a, b) => {
-          if (Boolean(a.is_pinned) !== Boolean(b.is_pinned)) {
-            return a.is_pinned ? -1 : 1;
-          }
-          const ta = a.last_message_time ? new Date(a.last_message_time).getTime() : 0;
-          const tb = b.last_message_time ? new Date(b.last_message_time).getTime() : 0;
-          return tb - ta;
-        });
+      );
+
+      return resolved.sort((a, b) => {
+        if (Boolean(a.is_pinned) !== Boolean(b.is_pinned)) {
+          return a.is_pinned ? -1 : 1;
+        }
+        const ta = a.last_message_time ? new Date(a.last_message_time).getTime() : 0;
+        const tb = b.last_message_time ? new Date(b.last_message_time).getTime() : 0;
+        return tb - ta;
+      });
     },
   });
 

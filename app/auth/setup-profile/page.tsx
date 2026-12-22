@@ -1,15 +1,26 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useState, useEffect, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 
 export default function SetupProfilePage() {
   const router = useRouter();
   const supabase = createClient();
+  const [userEmail, setUserEmail] = useState<string>('');
   const [displayName, setDisplayName] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    supabase.auth.getUser().then(({ data: { user } }) => {
+      if (!user) {
+        router.replace('/auth/login');
+        return;
+      }
+      setUserEmail(user.email || '');
+    });
+  }, [router, supabase]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -18,44 +29,37 @@ export default function SetupProfilePage() {
     setLoading(true);
 
     try {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-
-      if (!user?.email) {
-        router.push('/auth/login');
-        return;
-      }
-
-      const { error: insertErr } = await supabase.from('users').upsert({
-        id: user.id,
-        email: user.email.toLowerCase(),
-        display_name: displayName.trim(),
-        pfp_url: '',
-        role: 'staff',
-        role_weight: 50,
-        status: 'active',
+      const res = await fetch('/api/auth/setup-profile', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ displayName: displayName.trim() }),
       });
+      const data = await res.json();
 
-      if (insertErr) {
-        setError(insertErr.message);
+      if (!res.ok) {
+        setError(data.error || 'Failed to save profile.');
         return;
       }
 
-      router.push('/');
-      router.refresh();
+      window.location.assign('/');
     } catch {
-      setError('Failed to save profile.');
+      setError('Failed to save profile. Please try again.');
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleSignOut = async () => {
+    await supabase.auth.signOut();
+    window.location.assign('/auth/login');
   };
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
       <h2 className="text-xl font-semibold">Complete your profile</h2>
       <p className="text-xs text-[var(--text-secondary)]">
-        Choose how your teammates will see you.
+        Choose how your teammates will see you
+        {userEmail ? ` (${userEmail})` : ''}.
       </p>
 
       {error && (
@@ -87,6 +91,16 @@ export default function SetupProfilePage() {
       >
         {loading ? 'Saving...' : 'Continue to Arctic Chat'}
       </button>
+
+      <div className="pt-1 text-center">
+        <button
+          type="button"
+          onClick={handleSignOut}
+          className="text-xs text-[var(--text-muted)] hover:text-red-400"
+        >
+          Sign out and switch account
+        </button>
+      </div>
     </form>
   );
 }

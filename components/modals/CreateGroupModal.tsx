@@ -19,16 +19,27 @@ export function CreateGroupModal({ currentUser }: { currentUser: User | null }) 
   const [description, setDescription] = useState('');
   const [users, setUsers] = useState<User[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     if (!isOpen || !currentUser) return;
+    setLoading(true);
+    setError('');
     supabase
       .from('users')
       .select('*')
       .neq('id', currentUser.id)
       .eq('status', 'active')
       .order('display_name')
-      .then(({ data }) => setUsers((data || []) as User[]));
+      .then(({ data, error: fetchErr }) => {
+        if (fetchErr) {
+          setError(fetchErr.message);
+        } else {
+          setUsers((data || []) as User[]);
+        }
+        setLoading(false);
+      });
   }, [isOpen, currentUser, supabase]);
 
   if (!isOpen) return null;
@@ -42,17 +53,22 @@ export function CreateGroupModal({ currentUser }: { currentUser: User | null }) 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!name.trim() || selectedIds.length === 0) return;
+    setError('');
 
-    const chatId = await createGroup.mutateAsync({
-      name: name.trim(),
-      description: description.trim() || undefined,
-      memberIds: selectedIds,
-    });
-    setName('');
-    setDescription('');
-    setSelectedIds([]);
-    setOpen(false);
-    router.push(`/${chatId}`);
+    try {
+      const chatId = await createGroup.mutateAsync({
+        name: name.trim(),
+        description: description.trim() || undefined,
+        memberIds: selectedIds,
+      });
+      setName('');
+      setDescription('');
+      setSelectedIds([]);
+      setOpen(false);
+      router.push(`/${chatId}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create group.');
+    }
   };
 
   return (
@@ -72,6 +88,12 @@ export function CreateGroupModal({ currentUser }: { currentUser: User | null }) 
           </button>
         </div>
 
+        {error && (
+          <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-400">
+            {error}
+          </div>
+        )}
+
         <input
           required
           value={name}
@@ -88,22 +110,28 @@ export function CreateGroupModal({ currentUser }: { currentUser: User | null }) 
         />
 
         <div className="max-h-48 space-y-1 overflow-y-auto">
-          {users.map((u) => {
-            const active = selectedIds.includes(u.id);
-            return (
-              <button
-                type="button"
-                key={u.id}
-                onClick={() => toggle(u.id)}
-                className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm ${
-                  active ? 'bg-[var(--accent)]/15' : 'hover:bg-[var(--bg-tertiary)]'
-                }`}
-              >
-                <span>{u.display_name}</span>
-                {active && <Check size={15} className="text-[var(--accent)]" />}
-              </button>
-            );
-          })}
+          {loading ? (
+            <p className="py-4 text-center text-xs text-[var(--text-muted)]">Loading teammates...</p>
+          ) : users.length === 0 ? (
+            <p className="py-4 text-center text-xs text-[var(--text-muted)]">No other active users yet.</p>
+          ) : (
+            users.map((u) => {
+              const active = selectedIds.includes(u.id);
+              return (
+                <button
+                  type="button"
+                  key={u.id}
+                  onClick={() => toggle(u.id)}
+                  className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm ${
+                    active ? 'bg-[var(--accent)]/15' : 'hover:bg-[var(--bg-tertiary)]'
+                  }`}
+                >
+                  <span>{u.display_name}</span>
+                  {active && <Check size={15} className="text-[var(--accent)]" />}
+                </button>
+              );
+            })
+          )}
         </div>
 
         <button

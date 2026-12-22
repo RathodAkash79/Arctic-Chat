@@ -23,27 +23,51 @@ export function SettingsModal({ currentUser, onProfileUpdated }: SettingsModalPr
   const [passphraseInput, setPassphraseInput] = useState('');
   const [feedback, setFeedback] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (currentUser) setDisplayName(currentUser.display_name);
     setPassphraseInput(getPassphrase() || '');
+    setStatusMsg('');
+    setErrorMsg('');
   }, [currentUser, isOpen]);
 
   if (!isOpen || !currentUser) return null;
 
   const saveProfile = async () => {
     if (!displayName.trim()) return;
+    setSaving(true);
+    setErrorMsg('');
+    setStatusMsg('');
     const { error } = await supabase
       .from('users')
       .update({ display_name: displayName.trim() })
       .eq('id', currentUser.id);
-    if (!error) {
+    setSaving(false);
+    if (error) {
+      setErrorMsg(error.message);
+    } else {
       onProfileUpdated();
       setStatusMsg('Profile saved.');
     }
   };
 
+  const sendPasswordReset = async () => {
+    setErrorMsg('');
+    setStatusMsg('');
+    const { error } = await supabase.auth.resetPasswordForEmail(currentUser.email, {
+      redirectTo: `${window.location.origin}/auth/reset-password`,
+    });
+    if (error) {
+      setErrorMsg(error.message);
+    } else {
+      setStatusMsg('Password reset link sent to your email.');
+    }
+  };
+
   const saveEncryption = () => {
+    setErrorMsg('');
     if (passphraseInput.trim()) {
       setPassphrase(passphraseInput.trim());
       setStatusMsg('Encryption passphrase updated.');
@@ -55,14 +79,19 @@ export function SettingsModal({ currentUser, onProfileUpdated }: SettingsModalPr
 
   const sendFeedback = async () => {
     if (!feedback.trim()) return;
+    setErrorMsg('');
+    setStatusMsg('');
     const res = await fetch('/api/feedback', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ message: feedback.trim() }),
     });
+    const data = await res.json();
     if (res.ok) {
       setFeedback('');
       setStatusMsg('Feedback sent. Thank you!');
+    } else {
+      setErrorMsg(data.error || 'Failed to submit feedback.');
     }
   };
 
@@ -87,6 +116,11 @@ export function SettingsModal({ currentUser, onProfileUpdated }: SettingsModalPr
             {statusMsg}
           </div>
         )}
+        {errorMsg && (
+          <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-400">
+            {errorMsg}
+          </div>
+        )}
 
         {/* Profile */}
         <div className="space-y-2">
@@ -101,11 +135,25 @@ export function SettingsModal({ currentUser, onProfileUpdated }: SettingsModalPr
             />
             <button
               onClick={saveProfile}
-              className="rounded-lg bg-[var(--accent)] px-3 py-2 text-xs font-semibold text-white"
+              disabled={saving}
+              className="rounded-lg bg-[var(--accent)] px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"
             >
-              Save
+              {saving ? 'Saving...' : 'Save'}
             </button>
           </div>
+        </div>
+
+        {/* Security */}
+        <div className="space-y-2">
+          <label className="text-xs font-semibold uppercase text-[var(--text-muted)]">
+            Security
+          </label>
+          <button
+            onClick={sendPasswordReset}
+            className="w-full rounded-lg border border-[var(--border-color)] bg-[var(--bg-tertiary)] py-2 text-xs font-semibold hover:border-[var(--accent)]"
+          >
+            Send Password Reset Email
+          </button>
         </div>
 
         {/* Theme */}

@@ -28,7 +28,9 @@ export function ChatRoom({ chat, currentUser }: ChatRoomProps) {
   const [input, setInput] = useState('');
   const [replyTo, setReplyTo] = useState<Message | null>(null);
   const [editingMsg, setEditingMsg] = useState<Message | null>(null);
+  const [selectedMsgId, setSelectedMsgId] = useState<string | null>(null);
   const [isDisappearing, setIsDisappearing] = useState(false);
+  const [actionError, setActionError] = useState('');
 
   const bottomRef = useRef<HTMLDivElement>(null);
   const onlineUserIds = useUIStore((s) => s.onlineUserIds);
@@ -65,24 +67,29 @@ export function ChatRoom({ chat, currentUser }: ChatRoomProps) {
     e.preventDefault();
     const trimmed = input.trim();
     if (!trimmed) return;
+    setActionError('');
 
-    if (editingMsg) {
-      await editMessage.mutateAsync({ messageId: editingMsg.id, newText: trimmed });
-      setEditingMsg(null);
+    try {
+      if (editingMsg) {
+        await editMessage.mutateAsync({ messageId: editingMsg.id, newText: trimmed });
+        setEditingMsg(null);
+        setInput('');
+        return;
+      }
+
       setInput('');
-      return;
+      const replyId = replyTo?.id ?? null;
+      setReplyTo(null);
+      sendTyping(false);
+
+      await sendMessage.mutateAsync({
+        text: trimmed,
+        replyToId: replyId,
+        isDisappearing,
+      });
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to send message.');
     }
-
-    setInput('');
-    const replyId = replyTo?.id ?? null;
-    setReplyTo(null);
-    sendTyping(false);
-
-    await sendMessage.mutateAsync({
-      text: trimmed,
-      replyToId: replyId,
-      isDisappearing,
-    });
   };
 
   const myParticipant = chat.participants.find((p) => p.user_id === currentUser.id);
@@ -92,7 +99,7 @@ export function ChatRoom({ chat, currentUser }: ChatRoomProps) {
   const msgMap = new Map(messages.map((m) => [m.id, m]));
 
   return (
-    <div className="flex h-full flex-1 flex-col bg-[var(--bg-primary)]">
+    <div className="flex h-full flex-1 flex-col bg-[var(--bg-primary)] min-w-0">
       {/* Header */}
       <header className="flex items-center justify-between border-b border-[var(--border-color)] bg-[var(--bg-secondary)] px-4 py-3">
         <div className="flex items-center gap-3 min-w-0">
@@ -130,11 +137,17 @@ export function ChatRoom({ chat, currentUser }: ChatRoomProps) {
       </header>
 
       {/* Messages */}
-      <div className="flex-1 overflow-y-auto px-4 py-4 space-y-2">
+      <div
+        className="flex-1 overflow-y-auto px-4 py-4 space-y-2.5"
+        onClick={() => setSelectedMsgId(null)}
+      >
         {hasMore && (
           <div className="flex justify-center pb-2">
             <button
-              onClick={() => fetchMore()}
+              onClick={(e) => {
+                e.stopPropagation();
+                fetchMore();
+              }}
               disabled={isFetchingMore}
               className="rounded-full bg-[var(--bg-tertiary)] px-4 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             >
@@ -156,6 +169,7 @@ export function ChatRoom({ chat, currentUser }: ChatRoomProps) {
             const isOwn = msg.sender_id === currentUser.id;
             const quoted = msg.reply_to_id ? msgMap.get(msg.reply_to_id) : undefined;
             const canModify = (isOwn || isGroupAdmin) && !msg.is_deleted;
+            const isSelected = selectedMsgId === msg.id;
 
             return (
               <div
@@ -169,11 +183,17 @@ export function ChatRoom({ chat, currentUser }: ChatRoomProps) {
                 )}
 
                 <div
-                  className={`relative max-w-[82%] rounded-2xl px-3.5 py-2 text-sm shadow-sm sm:max-w-[70%] ${
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (!msg.is_deleted) {
+                      setSelectedMsgId(isSelected ? null : msg.id);
+                    }
+                  }}
+                  className={`relative max-w-[85%] cursor-pointer rounded-2xl px-3.5 py-2 text-sm shadow-sm sm:max-w-[70%] ${
                     isOwn
                       ? 'bg-[var(--bubble-own)] text-[var(--bubble-own-text)]'
                       : 'bg-[var(--bubble-other)] text-[var(--bubble-other-text)] border border-[var(--border-color)]'
-                  } ${msg.is_pending ? 'opacity-70' : ''} ${msg.is_failed ? 'border-red-500' : ''}`}
+                  } ${msg.is_pending ? 'opacity-70' : ''} ${msg.is_failed ? 'border-2 border-red-500' : ''}`}
                 >
                   {quoted && (
                     <div className="mb-1.5 rounded-lg bg-black/15 px-2.5 py-1 text-xs opacity-90">
@@ -196,53 +216,75 @@ export function ChatRoom({ chat, currentUser }: ChatRoomProps) {
                       })}
                     </span>
                     {msg.is_pending && <Clock size={10} className="animate-pulse" />}
+                    {msg.is_failed && <span className="text-red-300 font-semibold">Failed</span>}
                     {!msg.is_pending && !msg.is_failed && isOwn && <Check size={10} />}
                   </div>
-
-                  {/* Quick hover actions */}
-                  {!msg.is_deleted && (
-                    <div
-                      className={`absolute top-1 hidden gap-1 rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] p-1 text-[var(--text-secondary)] shadow-md group-hover:flex ${
-                        isOwn ? 'right-full mr-1.5' : 'left-full ml-1.5'
-                      }`}
-                    >
-                      <button
-                        onClick={() => setReplyTo(msg)}
-                        title="Reply"
-                        className="rounded p-1 hover:bg-[var(--bg-tertiary)]"
-                      >
-                        <Reply size={13} />
-                      </button>
-                      {isOwn && (
-                        <button
-                          onClick={() => {
-                            setEditingMsg(msg);
-                            setInput(msg.text);
-                          }}
-                          title="Edit"
-                          className="rounded p-1 hover:bg-[var(--bg-tertiary)]"
-                        >
-                          <Pencil size={13} />
-                        </button>
-                      )}
-                      {canModify && (
-                        <button
-                          onClick={() => deleteMessage.mutate(msg.id)}
-                          title="Delete"
-                          className="rounded p-1 hover:bg-[var(--bg-tertiary)] hover:text-red-400"
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      )}
-                    </div>
-                  )}
                 </div>
+
+                {/* Touch-friendly & hover-friendly action bar */}
+                {!msg.is_deleted && (
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className={`mt-1 gap-1 rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] p-1 text-[var(--text-secondary)] shadow-md ${
+                      isSelected ? 'flex' : 'hidden md:group-hover:flex'
+                    }`}
+                  >
+                    <button
+                      onClick={() => {
+                        setReplyTo(msg);
+                        setSelectedMsgId(null);
+                      }}
+                      title="Reply"
+                      className="rounded px-2 py-1 text-[11px] flex items-center gap-1 hover:bg-[var(--bg-tertiary)]"
+                    >
+                      <Reply size={12} />
+                      Reply
+                    </button>
+                    {isOwn && (
+                      <button
+                        onClick={() => {
+                          setEditingMsg(msg);
+                          setInput(msg.text);
+                          setSelectedMsgId(null);
+                        }}
+                        title="Edit"
+                        className="rounded px-2 py-1 text-[11px] flex items-center gap-1 hover:bg-[var(--bg-tertiary)]"
+                      >
+                        <Pencil size={12} />
+                        Edit
+                      </button>
+                    )}
+                    {canModify && (
+                      <button
+                        onClick={() => {
+                          deleteMessage.mutate(msg.id);
+                          setSelectedMsgId(null);
+                        }}
+                        title="Delete"
+                        className="rounded px-2 py-1 text-[11px] flex items-center gap-1 hover:bg-[var(--bg-tertiary)] hover:text-red-400"
+                      >
+                        <Trash2 size={12} />
+                        Delete
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             );
           })
         )}
         <div ref={bottomRef} />
       </div>
+
+      {/* Error banner */}
+      {actionError && (
+        <div className="flex items-center justify-between border-t border-red-500/30 bg-red-500/10 px-4 py-1.5 text-xs text-red-400">
+          <span>{actionError}</span>
+          <button onClick={() => setActionError('')}>
+            <X size={14} />
+          </button>
+        </div>
+      )}
 
       {/* Reply / Edit Banner */}
       {(replyTo || editingMsg) && (

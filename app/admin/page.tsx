@@ -77,6 +77,7 @@ export default function AdminPage() {
       if (error) throw error;
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['admin-whitelist'] }),
+    onError: (e: Error) => setMsg(e.message),
   });
 
   const updateUser = useMutation({
@@ -100,6 +101,7 @@ export default function AdminPage() {
       if (error) throw error;
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['admin-users'] }),
+    onError: (e: Error) => setMsg(e.message),
   });
 
   const handleWhitelistSubmit = (e: FormEvent) => {

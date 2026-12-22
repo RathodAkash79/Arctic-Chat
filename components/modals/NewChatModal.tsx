@@ -17,16 +17,27 @@ export function NewChatModal({ currentUser }: { currentUser: User | null }) {
 
   const [query, setQuery] = useState('');
   const [users, setUsers] = useState<User[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     if (!isOpen || !currentUser) return;
+    setLoading(true);
+    setError('');
     supabase
       .from('users')
       .select('*')
       .neq('id', currentUser.id)
       .eq('status', 'active')
       .order('display_name')
-      .then(({ data }) => setUsers((data || []) as User[]));
+      .then(({ data, error: fetchErr }) => {
+        if (fetchErr) {
+          setError(fetchErr.message);
+        } else {
+          setUsers((data || []) as User[]);
+        }
+        setLoading(false);
+      });
   }, [isOpen, currentUser, supabase]);
 
   if (!isOpen) return null;
@@ -40,9 +51,14 @@ export function NewChatModal({ currentUser }: { currentUser: User | null }) {
   });
 
   const handleSelect = async (u: User) => {
-    const chatId = await createDM.mutateAsync(u);
-    setOpen(false);
-    router.push(`/${chatId}`);
+    setError('');
+    try {
+      const chatId = await createDM.mutateAsync(u);
+      setOpen(false);
+      router.push(`/${chatId}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to start DM.');
+    }
   };
 
   return (
@@ -61,6 +77,12 @@ export function NewChatModal({ currentUser }: { currentUser: User | null }) {
           </button>
         </div>
 
+        {error && (
+          <div className="mb-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-400">
+            {error}
+          </div>
+        )}
+
         <div className="mb-3 flex items-center gap-2 rounded-lg border border-[var(--border-color)] bg-[var(--bg-tertiary)] px-3 py-2">
           <Search size={15} className="text-[var(--text-muted)]" />
           <input
@@ -72,21 +94,28 @@ export function NewChatModal({ currentUser }: { currentUser: User | null }) {
         </div>
 
         <div className="max-h-72 space-y-1 overflow-y-auto">
-          {filtered.map((u) => (
-            <button
-              key={u.id}
-              onClick={() => handleSelect(u)}
-              className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left hover:bg-[var(--bg-tertiary)]"
-            >
-              <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--accent)]/20 text-xs font-bold text-[var(--accent)]">
-                {u.display_name[0]?.toUpperCase()}
-              </div>
-              <div className="min-w-0">
-                <p className="truncate text-sm font-medium">{u.display_name}</p>
-                <p className="truncate text-xs text-[var(--text-muted)]">{u.email}</p>
-              </div>
-            </button>
-          ))}
+          {loading ? (
+            <p className="py-6 text-center text-xs text-[var(--text-muted)]">Loading teammates...</p>
+          ) : filtered.length === 0 ? (
+            <p className="py-6 text-center text-xs text-[var(--text-muted)]">No teammates found.</p>
+          ) : (
+            filtered.map((u) => (
+              <button
+                key={u.id}
+                disabled={createDM.isPending}
+                onClick={() => handleSelect(u)}
+                className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left hover:bg-[var(--bg-tertiary)] disabled:opacity-50"
+              >
+                <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--accent)]/20 text-xs font-bold text-[var(--accent)]">
+                  {u.display_name[0]?.toUpperCase()}
+                </div>
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium">{u.display_name}</p>
+                  <p className="truncate text-xs text-[var(--text-muted)]">{u.email}</p>
+                </div>
+              </button>
+            ))
+          )}
         </div>
       </div>
     </div>

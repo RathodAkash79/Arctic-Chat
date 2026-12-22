@@ -14,7 +14,7 @@ export function InfoPanel({ chat }: { chat: ChatListItem }) {
       : chat.name || 'Group Chat';
 
   return (
-    <aside className="flex h-full w-full flex-col border-l border-[var(--border-color)] bg-[var(--bg-secondary)] md:w-72">
+    <aside className="fixed inset-0 z-40 flex h-full w-full flex-col border-l border-[var(--border-color)] bg-[var(--bg-secondary)] md:static md:w-72">
       <div className="flex items-center justify-between border-b border-[var(--border-color)] px-4 py-3">
         <span className="text-sm font-semibold">Chat Info</span>
         <button

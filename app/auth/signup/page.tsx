@@ -27,7 +27,12 @@ export default function SignupPage() {
       );
       const checkData = await checkRes.json();
 
-      if (!checkRes.ok || !checkData.whitelisted) {
+      if (!checkRes.ok) {
+        setError(checkData.error || 'Failed to verify whitelist. Check database permissions.');
+        return;
+      }
+
+      if (!checkData.whitelisted) {
         setError('This email is not whitelisted. Contact an administrator.');
         return;
       }
@@ -35,17 +40,33 @@ export default function SignupPage() {
       const { data, error: signUpErr } = await supabase.auth.signUp({
         email: cleanEmail,
         password,
+        options: {
+          emailRedirectTo: `${window.location.origin}/auth/login`,
+        },
       });
 
       if (signUpErr) {
-        setError(signUpErr.message);
+        if (signUpErr.message.toLowerCase().includes('already registered')) {
+          setError('An account with this email already exists. Please sign in instead.');
+        } else {
+          setError(signUpErr.message);
+        }
+        return;
+      }
+
+      // Supabase returns empty identities when email already exists and confirmation is ON
+      if (data.user && (!data.user.identities || data.user.identities.length === 0)) {
+        setError('An account with this email already exists. Please sign in instead.');
         return;
       }
 
       if (data.session) {
-        router.push('/auth/setup-profile');
+        router.replace('/auth/setup-profile');
+        router.refresh();
       } else {
-        setNotice('Account created! Check your email to confirm, then sign in.');
+        setNotice(
+          'Account created! Check your email inbox to confirm your address, then sign in to set your display name.'
+        );
       }
     } catch {
       setError('Signup failed. Please try again.');
@@ -76,6 +97,7 @@ export default function SignupPage() {
         <input
           type="email"
           required
+          autoComplete="email"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           placeholder="you@arcticnodes.io"
@@ -91,6 +113,7 @@ export default function SignupPage() {
           type="password"
           required
           minLength={6}
+          autoComplete="new-password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           placeholder="••••••••"

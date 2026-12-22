@@ -160,7 +160,21 @@ AS $$
   );
 $$;
 
--- ── 4. ENABLE RLS & POLICIES ────────────────────────────────
+-- ── 4. SCHEMA & TABLE GRANTS (Required by Postgres + PostgREST) ──
+
+GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+GRANT ALL ON ALL TABLES IN SCHEMA public TO authenticated, service_role;
+GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO authenticated, service_role;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO anon, authenticated, service_role;
+
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
+  GRANT ALL ON TABLES TO authenticated, service_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
+  GRANT ALL ON SEQUENCES TO authenticated, service_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
+  GRANT EXECUTE ON FUNCTIONS TO anon, authenticated, service_role;
+
+-- ── 5. ENABLE RLS & POLICIES ────────────────────────────────
 
 ALTER TABLE public.whitelist ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
@@ -176,18 +190,48 @@ DROP POLICY IF EXISTS "whitelist_admin_all" ON public.whitelist;
 CREATE POLICY "whitelist_admin_all" ON public.whitelist
   FOR ALL USING (public.current_user_weight() >= 80);
 
--- Users: authenticated users can read directory; users can insert/update own profile; admins can update any
+-- Users: authenticated users can read directory; users can insert/update own profile safely; admins can update any
 DROP POLICY IF EXISTS "users_select_auth" ON public.users;
 CREATE POLICY "users_select_auth" ON public.users
   FOR SELECT USING (auth.role() = 'authenticated');
 
 DROP POLICY IF EXISTS "users_insert_own" ON public.users;
 CREATE POLICY "users_insert_own" ON public.users
-  FOR INSERT WITH CHECK (auth.uid() = id);
+  FOR INSERT WITH CHECK (
+    auth.uid() = id
+    AND role = 'staff'
+    AND role_weight = 50
+    AND status = 'active'
+  );
 
 DROP POLICY IF EXISTS "users_update_own_or_admin" ON public.users;
 CREATE POLICY "users_update_own_or_admin" ON public.users
   FOR UPDATE USING (auth.uid() = id OR public.current_user_weight() >= 80);
+
+-- Prevent non-admins from escalating their own role/status via direct client update
+CREATE OR REPLACE FUNCTION public.guard_user_role_update()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF (auth.role() = 'authenticated') AND (public.current_user_weight() < 80) THEN
+    IF NEW.role IS DISTINCT FROM OLD.role
+       OR NEW.role_weight IS DISTINCT FROM OLD.role_weight
+       OR NEW.status IS DISTINCT FROM OLD.status
+       OR NEW.timeout_until IS DISTINCT FROM OLD.timeout_until THEN
+      RAISE EXCEPTION 'Only administrators can change role or account status';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_guard_user_role_update ON public.users;
+CREATE TRIGGER trg_guard_user_role_update
+  BEFORE UPDATE ON public.users
+  FOR EACH ROW EXECUTE FUNCTION public.guard_user_role_update();
 
 -- Chats: members can read & update metadata
 DROP POLICY IF EXISTS "chats_select_member" ON public.chats;

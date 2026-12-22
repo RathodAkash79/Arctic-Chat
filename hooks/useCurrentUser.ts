@@ -1,13 +1,11 @@
 'use client';
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import type { User } from '@/types';
 
 export function useCurrentUser() {
   const supabase = createClient();
-  const router = useRouter();
   const queryClient = useQueryClient();
 
   const query = useQuery<User | null>({
@@ -15,7 +13,9 @@ export function useCurrentUser() {
     queryFn: async () => {
       const {
         data: { user },
+        error: authErr,
       } = await supabase.auth.getUser();
+      if (authErr) throw authErr;
       if (!user) return null;
 
       const { data, error } = await supabase
@@ -28,17 +28,19 @@ export function useCurrentUser() {
       return data as User | null;
     },
     staleTime: 60_000,
+    retry: 1,
   });
 
   const signOut = async () => {
     await supabase.auth.signOut();
     queryClient.clear();
-    router.push('/auth/login');
+    window.location.assign('/auth/login');
   };
 
   return {
     currentUser: query.data ?? null,
     isLoading: query.isLoading,
+    error: query.error as Error | null,
     refetchUser: query.refetch,
     signOut,
   };

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useState, useEffect, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
@@ -12,6 +12,14 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('error') === 'banned') {
+      supabase.auth.signOut();
+      setError('Your account has been suspended.');
+    }
+  }, [supabase]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -30,14 +38,20 @@ export default function LoginPage() {
       }
 
       if (data.user) {
-        const { data: profile } = await supabase
+        const { data: profile, error: profileErr } = await supabase
           .from('users')
           .select('id, status')
           .eq('id', data.user.id)
           .maybeSingle();
 
+        if (profileErr) {
+          setError(profileErr.message || 'Unable to load your profile.');
+          return;
+        }
+
         if (!profile) {
-          router.push('/auth/setup-profile');
+          router.replace('/auth/setup-profile');
+          router.refresh();
           return;
         }
 
@@ -47,8 +61,7 @@ export default function LoginPage() {
           return;
         }
 
-        router.push('/');
-        router.refresh();
+        window.location.assign('/');
       }
     } catch {
       setError('Something went wrong. Please try again.');
@@ -74,6 +87,7 @@ export default function LoginPage() {
         <input
           type="email"
           required
+          autoComplete="email"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           placeholder="you@arcticnodes.io"
@@ -88,6 +102,7 @@ export default function LoginPage() {
         <input
           type="password"
           required
+          autoComplete="current-password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           placeholder="••••••••"

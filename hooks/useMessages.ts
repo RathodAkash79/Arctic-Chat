@@ -249,10 +249,11 @@ export function useMessages(chatId: string | null, currentUser: User | null) {
         throw error;
       }
 
-      // Update chat preview
+      // Update chat preview (encrypted if passphrase is active)
+      const encryptedPreview = await encryptMessage(text.slice(0, 120));
       await supabase
         .from('chats')
-        .update({ last_message: text.slice(0, 120), last_message_time: now })
+        .update({ last_message: encryptedPreview, last_message_time: now })
         .eq('id', chatId);
 
       queryClient.invalidateQueries({ queryKey: ['chats', currentUser.id] });
