@@ -1,183 +1,153 @@
 'use client';
 
-import { useEffect, useCallback } from 'react';
-import { supabase } from '@/lib/supabase';
-import { useAppStore } from '@/store/useAppStore';
+import { useEffect } from 'react';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { createClient } from '@/lib/supabase/client';
 import type { ChatListItem, ChatParticipant, User } from '@/types';
-import { resolveImageUrl } from '@/lib/utils';
 
-export function useChats() {
-    const {
-        currentUser,
-        chats,
-        setChats,
-        setCurrentChat,
-        updateChatLastMessage,
-    } = useAppStore();
+export function useChats(currentUserId?: string) {
+  const supabase = createClient();
+  const queryClient = useQueryClient();
 
-    // Fetch all chats the user participates in
-    const fetchChats = useCallback(async () => {
-        if (!currentUser) return;
+  const chatsQuery = useQuery<ChatListItem[]>({
+    queryKey: ['chats', currentUserId],
+    enabled: Boolean(currentUserId),
+    queryFn: async () => {
+      if (!currentUserId) return [];
 
-        // Step 1 & 2 in parallel with Step 3
-        // We fetch the chat details (via inner join to confirm membership) 
-        // and all participants (via RPC) simultaneously.
-        interface RpcParticipant { chat_id: string; user_id: string; group_role: string; joined_at: string; nickname?: string }
+      const { data: myRows, error: myErr } = await supabase
+        .from('chat_participants')
+        .select('chat_id, is_pinned')
+        .eq('user_id', currentUserId);
 
-        const [chatsRes, participantsRes] = await Promise.all([
-            supabase
-                .from('chats')
-                .select(`
-                    *,
-                    chat_participants!inner(user_id)
-                `)
-                .eq('chat_participants.user_id', currentUser.id)
-                .order('last_message_time', { ascending: false, nullsFirst: true }),
-            supabase.rpc('get_my_chat_participants') as unknown as Promise<{ data: RpcParticipant[] | null }>
-        ]);
+      if (myErr) throw myErr;
+      if (!myRows || myRows.length === 0) return [];
 
-        const chatRows = chatsRes.data || [];
-        const allParticipants = participantsRes.data || [];
+      const chatIds = myRows.map((r) => r.chat_id);
+      const pinMap = new Map(myRows.map((r) => [r.chat_id, r.is_pinned]));
 
-        if (chatsRes.error || !chatRows.length) {
-            setChats([]);
-            return;
-        }
+      const [chatsRes, participantsRes] = await Promise.all([
+        supabase
+          .from('chats')
+          .select('*')
+          .in('id', chatIds)
+          .order('last_message_time', { ascending: false, nullsFirst: false }),
+        supabase
+          .from('chat_participants')
+          .select('*, user:users(*)')
+          .in('chat_id', chatIds),
+      ]);
 
-        // Step 4: Fetch user info for all participants
-        const participantUserIds = [...new Set(allParticipants.map(p => p.user_id))];
-        const { data: users } = await supabase.from('users').select('*').in('id', participantUserIds);
+      if (chatsRes.error) throw chatsRes.error;
+      if (participantsRes.error) throw participantsRes.error;
 
+      const byChat = new Map<string, ChatParticipant[]>();
+      for (const p of (participantsRes.data || []) as ChatParticipant[]) {
+        const list = byChat.get(p.chat_id) || [];
+        list.push(p);
+        byChat.set(p.chat_id, list);
+      }
 
-        const usersMap = new Map((users || []).map((u) => {
-            const user = u as User;
-            user.pfp_url = resolveImageUrl(user.pfp_url);
-            return [user.id, user];
-        }));
-
-        // Step 5: Build ChatListItem array
-        const chatList: ChatListItem[] = chatRows.map((chat) => {
-            const participants: ChatParticipant[] = ((allParticipants || []) as RpcParticipant[])
-                .filter((p) => p.chat_id === chat.id)
-                .map((p) => ({
-                    chat_id: p.chat_id,
-                    user_id: p.user_id,
-                    group_role: p.group_role as ChatParticipant['group_role'],
-                    joined_at: p.joined_at,
-                    nickname: p.nickname,
-                    user: usersMap.get(p.user_id),
-                }));
-
-            let dm_user: User | undefined;
-            if (chat.type === 'dm') {
-                const otherParticipant = participants.find((p) => p.user_id !== currentUser.id);
-                dm_user = otherParticipant?.user;
-            }
-
-            return {
-                ...chat,
-                participants,
-                dm_user,
-                is_pinned: (() => {
-                    try {
-                        const stored = JSON.parse(localStorage.getItem(`pinned_chats_${currentUser.id}`) || '{}');
-                        if (chat.id in stored) return stored[chat.id];
-                    } catch { /* ignore */ }
-                    return participants.find((p) => p.user_id === currentUser.id)?.is_pinned || false;
-                })(),
-            } as ChatListItem;
+      return (chatsRes.data || [])
+        .map((chat) => {
+          const participants = byChat.get(chat.id) || [];
+          const dmUser =
+            chat.type === 'dm'
+              ? participants.find((p) => p.user_id !== currentUserId)?.user
+              : undefined;
+          return {
+            ...chat,
+            participants,
+            dm_user: dmUser,
+            is_pinned: pinMap.get(chat.id) ?? false,
+          } as ChatListItem;
+        })
+        .sort((a, b) => {
+          if (Boolean(a.is_pinned) !== Boolean(b.is_pinned)) {
+            return a.is_pinned ? -1 : 1;
+          }
+          const ta = a.last_message_time ? new Date(a.last_message_time).getTime() : 0;
+          const tb = b.last_message_time ? new Date(b.last_message_time).getTime() : 0;
+          return tb - ta;
         });
+    },
+  });
 
-        setChats(chatList);
-
-        // SYNC CURRENT CHAT: update its reference from the new list
-        const state = useAppStore.getState();
-        if (state.currentChat) {
-            const updated = chatList.find(c => c.id === state.currentChat?.id);
-            if (updated) {
-                state.setCurrentChat(updated);
-            } else {
-                state.setCurrentChat(null);
-            }
+  // Realtime chat updates
+  useEffect(() => {
+    if (!currentUserId) return;
+    const channel = supabase
+      .channel(`chats-list-${currentUserId}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'chats' },
+        () => {
+          queryClient.invalidateQueries({ queryKey: ['chats', currentUserId] });
         }
-    }, [currentUser, setChats]);
+      )
+      .subscribe();
 
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [currentUserId, queryClient, supabase]);
 
-    // Initial fetch
-    useEffect(() => {
-        if (!currentUser) return;
-        fetchChats();
-    }, [currentUser, fetchChats]);
+  const createDM = useMutation({
+    mutationFn: async (targetUser: User) => {
+      const { data, error } = await supabase.rpc('create_dm_chat', {
+        p_target_user_id: targetUser.id,
+      });
+      if (error) throw error;
+      return data as string;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['chats', currentUserId] });
+    },
+  });
 
-    // Realtime subscription for new messages and new chats
-    useEffect(() => {
-        if (!currentUser) return;
+  const createGroup = useMutation({
+    mutationFn: async ({
+      name,
+      description,
+      memberIds,
+    }: {
+      name: string;
+      description?: string;
+      memberIds: string[];
+    }) => {
+      const { data, error } = await supabase.rpc('create_group_chat', {
+        p_name: name,
+        p_description: description || null,
+        p_member_ids: memberIds,
+      });
+      if (error) throw error;
+      return data as string;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['chats', currentUserId] });
+    },
+  });
 
-        // Listen for chats being updated (e.g., new message triggers last_message update)
-        const chatsChannel = supabase
-            .channel(`user-chats-updates-${currentUser.id}`)
-            .on(
-                'postgres_changes',
-                {
-                    event: 'UPDATE',
-                    schema: 'public',
-                    table: 'chats',
-                },
-                (payload) => {
-                    const updated = payload.new as { id: string; last_message?: string; last_message_time?: string };
-                    if (updated.last_message && updated.last_message_time) {
-                        updateChatLastMessage(updated.id, updated.last_message, updated.last_message_time);
-                    }
-                }
-            )
-            // Listen for user being added to a new chat
-            .on(
-                'postgres_changes',
-                {
-                    event: 'INSERT',
-                    schema: 'public',
-                    table: 'chat_participants',
-                    filter: `user_id=eq.${currentUser.id}`,
-                },
-                () => {
-                    // Refetch all chats if added to a new one
-                    fetchChats();
-                }
-            )
-            .subscribe();
+  const togglePin = useMutation({
+    mutationFn: async ({ chatId, pinned }: { chatId: string; pinned: boolean }) => {
+      if (!currentUserId) return;
+      const { error } = await supabase
+        .from('chat_participants')
+        .update({ is_pinned: !pinned })
+        .eq('chat_id', chatId)
+        .eq('user_id', currentUserId);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['chats', currentUserId] });
+    },
+  });
 
-        return () => {
-            supabase.removeChannel(chatsChannel);
-        };
-    }, [currentUser, updateChatLastMessage, fetchChats]);
-
-    // Re-fetch chat list when Supabase refreshes the auth token in the background
-    useEffect(() => {
-        const { data: { subscription } } = supabase.auth.onAuthStateChange(
-            (event) => {
-                if (event === 'TOKEN_REFRESHED' && currentUser) {
-                    console.log('[useChats] Token refreshed — re-fetching chats');
-                    fetchChats();
-                }
-            }
-        );
-        return () => subscription.unsubscribe();
-    }, [currentUser, fetchChats]);
-
-
-
-    // Open a chat — also pushes its URL so each chat has a unique route
-    const openChat = useCallback(
-        (chat: ChatListItem) => {
-            setCurrentChat(chat);
-            useAppStore.getState().setIsMobileChatOpen(true);
-            // Update the URL to /[chatId] without a full page reload
-            if (typeof window !== 'undefined') {
-                window.history.pushState(null, '', `/${chat.id}`);
-            }
-        },
-        [setCurrentChat]
-    );
-
-    return { chats, fetchChats, openChat };
+  return {
+    chats: chatsQuery.data ?? [],
+    isLoading: chatsQuery.isLoading,
+    createDM,
+    createGroup,
+    togglePin,
+  };
 }

@@ -1,47 +1,33 @@
 'use client';
 
 import { useEffect } from 'react';
-import { supabase } from '@/lib/supabase';
-import { useAppStore } from '@/store/useAppStore';
+import { createClient } from '@/lib/supabase/client';
+import { useUIStore } from '@/store/useUIStore';
 
-export function usePresence() {
-    const { currentUser, setOnlineUsers } = useAppStore();
+export function usePresence(userId?: string) {
+  const supabase = createClient();
+  const setOnlineUserIds = useUIStore((s) => s.setOnlineUserIds);
 
-    useEffect(() => {
-        if (!currentUser) return;
+  useEffect(() => {
+    if (!userId) return;
 
-        // Create a single global channel for tracking all online users
-        const channel = supabase.channel('online-users', {
-            config: {
-                presence: {
-                    key: currentUser.id, // Group presence by user ID
-                },
-            },
-        });
+    const channel = supabase.channel('arctic-online-presence', {
+      config: { presence: { key: userId } },
+    });
 
-        // Listen for presence synchronization events
-        channel
-            .on('presence', { event: 'sync' }, () => {
-                const newState = channel.presenceState();
+    channel
+      .on('presence', { event: 'sync' }, () => {
+        const state = channel.presenceState();
+        setOnlineUserIds(Object.keys(state));
+      })
+      .subscribe(async (status) => {
+        if (status === 'SUBSCRIBED') {
+          await channel.track({ online_at: new Date().toISOString() });
+        }
+      });
 
-                // newState is an object like: { [user_id]: [ { user_id: "...", presence_ref: "..." } ] }
-                // We just want a flat array of unique user IDs
-                const onlineIds = Object.keys(newState);
-                setOnlineUsers(onlineIds);
-            })
-            .subscribe(async (status) => {
-                if (status === 'SUBSCRIBED') {
-                    // Track current user as online
-                    await channel.track({
-                        user_id: currentUser.id,
-                        online_at: new Date().toISOString(),
-                    });
-                }
-            });
-
-        // Cleanup: unsubscribe on unmount or user change
-        return () => {
-            supabase.removeChannel(channel);
-        };
-    }, [currentUser, setOnlineUsers]);
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [userId, setOnlineUserIds, supabase]);
 }

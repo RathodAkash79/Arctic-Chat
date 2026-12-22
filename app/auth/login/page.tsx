@@ -1,180 +1,116 @@
 'use client';
 
-import { useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { supabase } from '@/lib/supabase';
-import {
-  Mail,
-  Lock,
-  AlertCircle,
-  Eye,
-  EyeOff,
-} from 'lucide-react';
-import styles from './login.module.scss';
+import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { createClient } from '@/lib/supabase/client';
 
 export default function LoginPage() {
   const router = useRouter();
+  const supabase = createClient();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
 
-  const handleLogin = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    setLoading(true);
     setError('');
+    setLoading(true);
 
     try {
-      // Sign in with Supabase Auth
-      const { data, error: signInError } = await supabase.auth.signInWithPassword({
-        email: email.toLowerCase().trim(),
+      const { data, error: signInErr } = await supabase.auth.signInWithPassword({
+        email: email.trim().toLowerCase(),
         password,
       });
 
-      if (signInError) {
-        setError(signInError.message);
-        setLoading(false);
+      if (signInErr) {
+        setError(signInErr.message);
         return;
       }
 
       if (data.user) {
-        // Check if user profile exists
-        const { data: profile, error: profileError } = await supabase
+        const { data: profile } = await supabase
           .from('users')
-          .select('id, status, timeout_until')
+          .select('id, status')
           .eq('id', data.user.id)
-          .single();
+          .maybeSingle();
 
-        if (profileError || !profile) {
-          // No profile yet → setup
+        if (!profile) {
           router.push('/auth/setup-profile');
           return;
         }
 
-        // Check ban status
         if (profile.status === 'banned') {
-          setError('Your account has been banned. Contact an administrator.');
           await supabase.auth.signOut();
-          setLoading(false);
+          setError('Your account has been suspended.');
           return;
         }
 
-        // Check timeout status
-        if (profile.status === 'timeout' && profile.timeout_until) {
-          const timeoutDate = new Date(profile.timeout_until);
-          if (timeoutDate > new Date()) {
-            setError(
-              `Your account is timed out until ${timeoutDate.toLocaleString()}.`
-            );
-            await supabase.auth.signOut();
-            setLoading(false);
-            return;
-          }
-        }
-
-        // Success → redirect to main app
         router.push('/');
+        router.refresh();
       }
     } catch {
-      setError('An unexpected error occurred. Please try again.');
+      setError('Something went wrong. Please try again.');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className={styles.card}>
-      {/* Branding */}
-      <div className={styles.branding}>
-        <div className={styles.logoIcon}>
-          <img src="/icon.svg" alt="Arctic Chat Logo" width={32} height={32} />
-        </div>
-        <h1 className={styles.title}>
-          <span>Arctic Chat</span>
-        </h1>
-        <p className={styles.subtitle}>Sign in to your account</p>
-      </div>
+    <form onSubmit={handleSubmit} className="space-y-4">
+      <h2 className="text-xl font-semibold">Sign in</h2>
 
-      {/* Error */}
       {error && (
-        <div className={styles.alertError}>
-          <AlertCircle size={18} />
-          <span>{error}</span>
+        <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-400">
+          {error}
         </div>
       )}
 
-      {/* Form */}
-      <form onSubmit={handleLogin} className={styles.form}>
-        {/* Email */}
-        <div className={styles.inputGroup}>
-          <label htmlFor="login-email">Email</label>
-          <div className={styles.inputWrapper}>
-            <Mail size={18} className={styles.iconLeft} />
-            <input
-              type="email"
-              id="login-email"
-              placeholder="you@company.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-              disabled={loading}
-              autoComplete="email"
-            />
-          </div>
-        </div>
+      <div>
+        <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
+          Email
+        </label>
+        <input
+          type="email"
+          required
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          placeholder="you@arcticnodes.io"
+          className="w-full rounded-lg border border-[var(--border-color)] bg-[var(--bg-tertiary)] px-3 py-2.5 text-sm outline-none focus:border-[var(--accent)]"
+        />
+      </div>
 
-        {/* Password */}
-        <div className={styles.inputGroup}>
-          <label htmlFor="login-password">Password</label>
-          <div className={styles.inputWrapper}>
-            <Lock size={18} className={styles.iconLeft} />
-            <input
-              type={showPassword ? 'text' : 'password'}
-              id="login-password"
-              placeholder="••••••••"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-              disabled={loading}
-              autoComplete="current-password"
-            />
-            <button
-              type="button"
-              className={styles.togglePassword}
-              onClick={() => setShowPassword(!showPassword)}
-              tabIndex={-1}
-              aria-label={showPassword ? 'Hide password' : 'Show password'}
-            >
-              {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-            </button>
-          </div>
-        </div>
+      <div>
+        <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
+          Password
+        </label>
+        <input
+          type="password"
+          required
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          placeholder="••••••••"
+          className="w-full rounded-lg border border-[var(--border-color)] bg-[var(--bg-tertiary)] px-3 py-2.5 text-sm outline-none focus:border-[var(--accent)]"
+        />
+      </div>
 
-        {/* Submit */}
-        <button
-          type="submit"
-          className={styles.submitButton}
-          disabled={loading}
-        >
-          <span className={styles.buttonContent}>
-            {loading && <span className={styles.spinner} />}
-            {loading ? 'Signing in...' : 'Sign In'}
-          </span>
-        </button>
-      </form>
+      <button
+        type="submit"
+        disabled={loading}
+        className="w-full rounded-lg bg-[var(--accent)] py-2.5 text-sm font-semibold text-white transition hover:bg-[var(--accent-hover)] disabled:opacity-50"
+      >
+        {loading ? 'Signing in...' : 'Sign in'}
+      </button>
 
-      {/* Footer */}
-      <div className={styles.footer}>
-        <p>
-          Don&apos;t have an account?{' '}
-          <Link href="/auth/signup">Sign up</Link>
-        </p>
-        <Link href="/auth/forgot-password" className={styles.forgotLink}>
+      <div className="flex items-center justify-between pt-2 text-xs text-[var(--text-secondary)]">
+        <Link href="/auth/forgot-password" className="hover:text-[var(--accent)]">
           Forgot password?
         </Link>
+        <Link href="/auth/signup" className="hover:text-[var(--accent)]">
+          Create account
+        </Link>
       </div>
-    </div>
+    </form>
   );
 }

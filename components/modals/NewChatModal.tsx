@@ -1,151 +1,94 @@
 'use client';
 
-import { useState, useCallback } from 'react';
-import { supabase } from '@/lib/supabase';
-import { useAppStore } from '@/store/useAppStore';
+import { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
+import { X, Search } from 'lucide-react';
+import { createClient } from '@/lib/supabase/client';
+import { useUIStore } from '@/store/useUIStore';
 import { useChats } from '@/hooks/useChats';
-import { X, Search as SearchIcon, MessageSquare } from 'lucide-react';
 import type { User } from '@/types';
-import styles from './NewChatModal.module.scss';
 
-export default function NewChatModal() {
-    const { currentUser, setIsNewChatModalOpen, onlineUsers } = useAppStore();
-    const { fetchChats, openChat } = useChats();
-    const [query, setQuery] = useState('');
-    const [results, setResults] = useState<User[]>([]);
-    const [searching, setSearching] = useState(false);
-    const [creating, setCreating] = useState(false);
+export function NewChatModal({ currentUser }: { currentUser: User | null }) {
+  const router = useRouter();
+  const supabase = createClient();
+  const isOpen = useUIStore((s) => s.isNewChatOpen);
+  const setOpen = useUIStore((s) => s.setNewChatOpen);
+  const { createDM } = useChats(currentUser?.id);
 
-    const searchUsers = useCallback(
-        async (q: string) => {
-            if (!q.trim() || !currentUser) {
-                setResults([]);
-                return;
-            }
+  const [query, setQuery] = useState('');
+  const [users, setUsers] = useState<User[]>([]);
 
-            setSearching(true);
-            const { data } = await supabase
-                .from('users')
-                .select('*')
-                .neq('id', currentUser.id)
-                .or(`display_name.ilike.%${q}%,email.ilike.%${q}%`)
-                .limit(10);
+  useEffect(() => {
+    if (!isOpen || !currentUser) return;
+    supabase
+      .from('users')
+      .select('*')
+      .neq('id', currentUser.id)
+      .eq('status', 'active')
+      .order('display_name')
+      .then(({ data }) => setUsers((data || []) as User[]));
+  }, [isOpen, currentUser, supabase]);
 
-            setResults((data || []) as User[]);
-            setSearching(false);
-        },
-        [currentUser]
-    );
+  if (!isOpen) return null;
 
-    const handleSearch = (value: string) => {
-        setQuery(value);
-        searchUsers(value);
-    };
-
-    const startDM = async (user: User) => {
-        if (!currentUser || creating) return;
-        setCreating(true);
-
-        try {
-            // Use the create_dm_chat postgres function (idempotent)
-            const { data, error } = await supabase.rpc('create_dm_chat', {
-                user_id_1: currentUser.id,
-                user_id_2: user.id,
-            });
-
-            if (error) {
-                console.error('Failed to create DM:', error.message, error.details, error.hint);
-                setCreating(false);
-                return;
-            }
-
-            // Refresh chat list and open the new/existing chat
-            await fetchChats();
-            const chatId = data as string;
-            const chats = useAppStore.getState().chats;
-            const chat = chats.find((c) => c.id === chatId);
-            if (chat) {
-                openChat(chat);
-            }
-
-            setIsNewChatModalOpen(false);
-        } catch (err) {
-            console.error('Error creating DM:', err);
-        } finally {
-            setCreating(false);
-        }
-    };
-
+  const filtered = users.filter((u) => {
+    const q = query.toLowerCase();
     return (
-        <div className={styles.overlay} onClick={() => setIsNewChatModalOpen(false)}>
-            <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
-                {/* Header */}
-                <div className={styles.header}>
-                    <h3>New Conversation</h3>
-                    <button
-                        className={styles.closeBtn}
-                        onClick={() => setIsNewChatModalOpen(false)}
-                    >
-                        <X size={20} />
-                    </button>
-                </div>
-
-                {/* Search */}
-                <div className={styles.searchBar}>
-                    <SearchIcon size={16} className={styles.searchIcon} />
-                    <input
-                        type="text"
-                        placeholder="Search by name or email..."
-                        value={query}
-                        onChange={(e) => handleSearch(e.target.value)}
-                        autoFocus
-                    />
-                </div>
-
-                {/* Results */}
-                <div className={styles.results}>
-                    {searching && (
-                        <div className={styles.loadingState}>Searching...</div>
-                    )}
-
-                    {!searching && query && results.length === 0 && (
-                        <div className={styles.emptyState}>No users found</div>
-                    )}
-
-                    {!searching && !query && (
-                        <div className={styles.emptyState}>
-                            Type a name or email to search
-                        </div>
-                    )}
-
-                    {results.map((user) => (
-                        <button
-                            key={user.id}
-                            className={styles.userItem}
-                            onClick={() => startDM(user)}
-                            disabled={creating}
-                        >
-                            <div className={styles.userAvatarWrapper}>
-                                <div className={styles.userAvatar}>
-                                    {user.pfp_url ? (
-                                        <img src={user.pfp_url} alt="" />
-                                    ) : (
-                                        <span>{user.display_name[0]?.toUpperCase()}</span>
-                                    )}
-                                </div>
-                                {onlineUsers.includes(user.id) && (
-                                    <div className={styles.onlineDot} title="Online" />
-                                )}
-                            </div>
-                            <div className={styles.userInfo}>
-                                <span className={styles.userName}>{user.display_name}</span>
-                                <span className={styles.userEmail}>{user.email}</span>
-                            </div>
-                            <MessageSquare size={18} className={styles.chatIcon} />
-                        </button>
-                    ))}
-                </div>
-            </div>
-        </div>
+      u.display_name.toLowerCase().includes(q) ||
+      u.email.toLowerCase().includes(q)
     );
+  });
+
+  const handleSelect = async (u: User) => {
+    const chatId = await createDM.mutateAsync(u);
+    setOpen(false);
+    router.push(`/${chatId}`);
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+      onClick={() => setOpen(false)}
+    >
+      <div
+        className="w-full max-w-md rounded-2xl border border-[var(--border-color)] bg-[var(--bg-secondary)] p-5 shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="mb-4 flex items-center justify-between">
+          <h3 className="text-base font-semibold">New Direct Message</h3>
+          <button onClick={() => setOpen(false)} className="text-[var(--text-muted)]">
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="mb-3 flex items-center gap-2 rounded-lg border border-[var(--border-color)] bg-[var(--bg-tertiary)] px-3 py-2">
+          <Search size={15} className="text-[var(--text-muted)]" />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search teammate..."
+            className="w-full bg-transparent text-sm outline-none"
+          />
+        </div>
+
+        <div className="max-h-72 space-y-1 overflow-y-auto">
+          {filtered.map((u) => (
+            <button
+              key={u.id}
+              onClick={() => handleSelect(u)}
+              className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left hover:bg-[var(--bg-tertiary)]"
+            >
+              <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--accent)]/20 text-xs font-bold text-[var(--accent)]">
+                {u.display_name[0]?.toUpperCase()}
+              </div>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-medium">{u.display_name}</p>
+                <p className="truncate text-xs text-[var(--text-muted)]">{u.email}</p>
+              </div>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
 }

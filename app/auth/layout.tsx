@@ -1,62 +1,16 @@
-'use client';
+import type { ReactNode } from 'react';
 
-import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { supabase } from '@/lib/supabase';
-import styles from './auth.module.scss';
-
-export default function AuthLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
-  const router = useRouter();
-  const [checking, setChecking] = useState(true);
-  const [allowed, setAllowed] = useState(false);
-
-  useEffect(() => {
-    const checkSession = async () => {
-      const { data: { session } } = await supabase.auth.getSession();
-
-      if (session?.user) {
-        // User is already logged in — check if they have a profile
-        const { data: profile } = await supabase
-          .from('users')
-          .select('id')
-          .eq('id', session.user.id)
-          .single();
-
-        if (profile) {
-          // Fully set up user — redirect to main app
-          router.replace('/');
-          return;
-        }
-        // No profile yet — allow access to setup-profile page
-      }
-
-      setAllowed(true);
-      setChecking(false);
-    };
-
-    checkSession();
-  }, [router]);
-
-  if (checking || !allowed) {
-    return (
-      <div className={styles.authLayout}>
-        <div className={styles.orb} />
-        <div className={styles.orb} />
-        <div className={styles.orb} />
-      </div>
-    );
-  }
-
+export default function AuthLayout({ children }: { children: ReactNode }) {
   return (
-    <div className={styles.authLayout}>
-      <div className={styles.orb} />
-      <div className={styles.orb} />
-      <div className={styles.orb} />
-      <div className={styles.content}>
+    <div className="flex min-h-dvh items-center justify-center bg-[var(--bg-primary)] px-4 py-8">
+      <div className="w-full max-w-md rounded-2xl border border-[var(--border-color)] bg-[var(--bg-secondary)] p-6 shadow-xl sm:p-8">
+        <div className="mb-6 flex items-center gap-3">
+          <img src="/icon.svg" alt="Arctic Chat" className="h-9 w-9" />
+          <div>
+            <h1 className="text-lg font-bold tracking-tight">Arctic Chat</h1>
+            <p className="text-xs text-[var(--text-muted)]">Secure team communication</p>
+          </div>
+        </div>
         {children}
       </div>
     </div>

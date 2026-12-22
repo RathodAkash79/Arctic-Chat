@@ -1,40 +1,11 @@
-'use client';
-
-import LeftSidebar from '@/components/panels/LeftSidebar';
-import MiddlePanel from '@/components/panels/MiddlePanel';
-import RightPanel from '@/components/panels/RightPanel';
-import { useAppStore } from '@/store/useAppStore';
-import { useChats } from '@/hooks/useChats';
-import styles from './page.module.scss';
-
-export default function Home() {
-    const { isMobileChatOpen, isRightPanelOpen } = useAppStore();
-    useChats(); // Initialize chat list + realtime
-
-    return (
-        <main className={styles.main}>
-            {/* Left Panel - Sidebar */}
-            <div
-                className={`${styles.leftPanel} ${isMobileChatOpen ? styles.hidden : ''
-                    }`}
-            >
-                <LeftSidebar />
-            </div>
-
-            {/* Middle Panel - Chat */}
-            <div
-                className={`${styles.middlePanel} ${isMobileChatOpen ? styles.visible : ''
-                    }`}
-            >
-                <MiddlePanel />
-            </div>
-
-            {/* Right Panel - Details (Conditional) */}
-            {isRightPanelOpen && (
-                <div className={styles.rightPanel}>
-                    <RightPanel />
-                </div>
-            )}
-        </main>
-    );
+export default function ChatHomePage() {
+  return (
+    <div className="flex h-full w-full flex-col items-center justify-center p-6 text-center">
+      <img src="/icon.svg" alt="Arctic Chat" className="mb-4 h-12 w-12 opacity-80" />
+      <h2 className="text-lg font-semibold">Welcome to Arctic Chat v2</h2>
+      <p className="mt-1 max-w-xs text-xs text-[var(--text-muted)]">
+        Select a conversation from the sidebar or start a new DM or group chat.
+      </p>
+    </div>
+  );
 }

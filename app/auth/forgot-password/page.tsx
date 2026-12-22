@@ -1,108 +1,71 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
-import { supabase } from '@/lib/supabase';
-import { Mail, AlertCircle, CheckCircle2 } from 'lucide-react';
-import styles from '../login/login.module.scss';
+import { createClient } from '@/lib/supabase/client';
 
 export default function ForgotPasswordPage() {
-    const [email, setEmail] = useState('');
-    const [loading, setLoading] = useState(false);
-    const [error, setError] = useState('');
-    const [sent, setSent] = useState(false);
+  const supabase = createClient();
+  const [email, setEmail] = useState('');
+  const [sent, setSent] = useState(false);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
 
-    const handleSubmit = async (e: React.FormEvent) => {
-        e.preventDefault();
-        setLoading(true);
-        setError('');
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setLoading(true);
+    try {
+      const { error: resetErr } = await supabase.auth.resetPasswordForEmail(
+        email.trim().toLowerCase(),
+        { redirectTo: `${window.location.origin}/auth/reset-password` }
+      );
+      if (resetErr) {
+        setError(resetErr.message);
+        return;
+      }
+      setSent(true);
+    } finally {
+      setLoading(false);
+    }
+  };
 
-        const { error: resetError } = await supabase.auth.resetPasswordForEmail(
-            email.toLowerCase().trim(),
-            {
-                redirectTo: `${window.location.origin}/auth/reset-password`,
-            }
-        );
-
-        setLoading(false);
-
-        if (resetError) {
-            setError(resetError.message);
-        } else {
-            setSent(true);
-        }
-    };
-
-    return (
-        <div className={styles.card}>
-            {/* Branding */}
-            <div className={styles.branding}>
-                <div className={styles.logoIcon}>
-                    <img src="/icon.svg" alt="Arctic Chat Logo" width={32} height={32} />
-                </div>
-                <h1 className={styles.title}>Reset Password</h1>
-                <p className={styles.subtitle}>
-                    {sent
-                        ? 'Check your email for a reset link.'
-                        : "Enter your email and we'll send you a reset link."}
-                </p>
-            </div>
-
-            {/* Error */}
-            {error && (
-                <div className={styles.alertError}>
-                    <AlertCircle size={18} />
-                    <span>{error}</span>
-                </div>
-            )}
-
-            {/* Success State */}
-            {sent ? (
-                <div className={styles.alertSuccess}>
-                    <CheckCircle2 size={18} />
-                    <span>
-                        A password reset link has been sent to <strong>{email}</strong>.
-                        Please check your inbox and follow the link to reset your password.
-                    </span>
-                </div>
-            ) : (
-                <form onSubmit={handleSubmit} className={styles.form}>
-                    <div className={styles.inputGroup}>
-                        <label htmlFor="forgot-email">Email</label>
-                        <div className={styles.inputWrapper}>
-                            <Mail size={18} className={styles.iconLeft} />
-                            <input
-                                type="email"
-                                id="forgot-email"
-                                placeholder="you@company.com"
-                                value={email}
-                                onChange={(e) => setEmail(e.target.value)}
-                                required
-                                disabled={loading}
-                                autoComplete="email"
-                            />
-                        </div>
-                    </div>
-
-                    <button
-                        type="submit"
-                        className={styles.submitButton}
-                        disabled={loading || !email.trim()}
-                    >
-                        <span className={styles.buttonContent}>
-                            {loading && <span className={styles.spinner} />}
-                            {loading ? 'Sending...' : 'Send Reset Link'}
-                        </span>
-                    </button>
-                </form>
-            )}
-
-            {/* Footer */}
-            <div className={styles.footer}>
-                <p>
-                    <Link href="/auth/login">← Back to Sign In</Link>
-                </p>
-            </div>
+  return (
+    <form onSubmit={handleSubmit} className="space-y-4">
+      <h2 className="text-xl font-semibold">Reset password</h2>
+      {error && (
+        <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-400">
+          {error}
         </div>
-    );
+      )}
+      {sent ? (
+        <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-400">
+          Password reset link sent to your email.
+        </div>
+      ) : (
+        <>
+          <input
+            type="email"
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="you@arcticnodes.io"
+            className="w-full rounded-lg border border-[var(--border-color)] bg-[var(--bg-tertiary)] px-3 py-2.5 text-sm outline-none focus:border-[var(--accent)]"
+          />
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full rounded-lg bg-[var(--accent)] py-2.5 text-sm font-semibold text-white transition hover:bg-[var(--accent-hover)] disabled:opacity-50"
+          >
+            {loading ? 'Sending...' : 'Send reset link'}
+          </button>
+        </>
+      )}
+      <div className="pt-2 text-center text-xs">
+        <Link href="/auth/login" className="text-[var(--accent)] hover:underline">
+          Back to sign in
+        </Link>
+      </div>
+    </form>
+  );
 }
