@@ -2,8 +2,11 @@
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
+import { useVisualViewport } from '@/hooks/useVisualViewport';
 
 export function Providers({ children }: { children: ReactNode }) {
+  useVisualViewport();
+
   const [queryClient] = useState(
     () =>
       new QueryClient({

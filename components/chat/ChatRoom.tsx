@@ -103,14 +103,18 @@ export function ChatRoom({ chat, currentUser, identity }: ChatRoomProps) {
 
   const msgMap = new Map(messages.map((m) => [m.id, m]));
 
+  const scrollToBottom = (behavior: ScrollBehavior = 'smooth') => {
+    bottomRef.current?.scrollIntoView({ behavior, block: 'end' });
+  };
+
   return (
-    <div className="flex h-full flex-1 flex-col bg-[var(--bg-primary)] min-w-0">
-      {/* Header */}
-      <header className="flex items-center justify-between border-b border-[var(--border-color)] bg-[var(--bg-secondary)] px-4 py-3">
-        <div className="flex items-center gap-3 min-w-0">
+    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[var(--bg-primary)]">
+      {/* Header — pinned statically at top */}
+      <header className="shrink-0 z-10 flex items-center justify-between border-b border-[var(--border-color)] bg-[var(--bg-secondary)] px-3 py-2.5 sm:px-4 sm:py-3 pt-[max(0.625rem,env(safe-area-inset-top))]">
+        <div className="flex items-center gap-2.5 min-w-0">
           <button
             onClick={() => router.push('/')}
-            className="rounded-lg p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)] md:hidden"
+            className="shrink-0 rounded-lg p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)] md:hidden"
             title="Back"
           >
             <ArrowLeft size={20} />
@@ -141,7 +145,7 @@ export function ChatRoom({ chat, currentUser, identity }: ChatRoomProps) {
         </div>
         <button
           onClick={() => setRightPanelOpen(!isRightPanelOpen)}
-          className={`rounded-lg p-2 transition ${
+          className={`shrink-0 rounded-lg p-2 transition ${
             isRightPanelOpen
               ? 'bg-[var(--accent)]/15 text-[var(--accent)]'
               : 'text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)]'
@@ -154,7 +158,7 @@ export function ChatRoom({ chat, currentUser, identity }: ChatRoomProps) {
 
       {/* Pending key banner */}
       {!isRoomKeyReady && (
-        <div className="flex items-center gap-2 border-b border-amber-500/20 bg-amber-500/10 px-4 py-2 text-xs text-amber-300">
+        <div className="shrink-0 flex items-center gap-2 border-b border-amber-500/20 bg-amber-500/10 px-4 py-2 text-xs text-amber-300">
           <ShieldAlert size={14} className="shrink-0" />
           <span>
             {!identity
@@ -164,9 +168,9 @@ export function ChatRoom({ chat, currentUser, identity }: ChatRoomProps) {
         </div>
       )}
 
-      {/* Messages */}
+      {/* Messages — independent scroll area */}
       <div
-        className="flex-1 overflow-y-auto px-4 py-4 space-y-2.5"
+        className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain px-3 py-3 sm:px-4 sm:py-4 space-y-2.5"
         onClick={() => setSelectedMsgId(null)}
       >
         {hasMore && (
@@ -306,9 +310,9 @@ export function ChatRoom({ chat, currentUser, identity }: ChatRoomProps) {
 
       {/* Error banner */}
       {actionError && (
-        <div className="flex items-center justify-between border-t border-red-500/30 bg-red-500/10 px-4 py-1.5 text-xs text-red-400">
-          <span>{actionError}</span>
-          <button onClick={() => setActionError('')}>
+        <div className="shrink-0 flex items-center justify-between border-t border-red-500/30 bg-red-500/10 px-3 py-1.5 text-xs text-red-400">
+          <span className="truncate pr-2">{actionError}</span>
+          <button onClick={() => setActionError('')} className="shrink-0">
             <X size={14} />
           </button>
         </div>
@@ -316,8 +320,8 @@ export function ChatRoom({ chat, currentUser, identity }: ChatRoomProps) {
 
       {/* Reply / Edit Banner */}
       {(replyTo || editingMsg) && (
-        <div className="flex items-center justify-between border-t border-[var(--border-color)] bg-[var(--bg-secondary)] px-4 py-2 text-xs">
-          <div className="min-w-0">
+        <div className="shrink-0 flex items-center justify-between border-t border-[var(--border-color)] bg-[var(--bg-secondary)] px-3 py-2 text-xs sm:px-4">
+          <div className="min-w-0 pr-2">
             <span className="font-semibold text-[var(--accent)]">
               {editingMsg ? 'Editing message' : `Replying to ${replyTo?.sender?.display_name || 'message'}`}
             </span>
@@ -331,23 +335,23 @@ export function ChatRoom({ chat, currentUser, identity }: ChatRoomProps) {
               setEditingMsg(null);
               setInput('');
             }}
-            className="rounded p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+            className="shrink-0 rounded p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
           >
             <X size={15} />
           </button>
         </div>
       )}
 
-      {/* Input Bar */}
+      {/* Input Bar — pinned flush above keyboard */}
       <form
         onSubmit={handleSubmit}
-        className="flex items-center gap-2 border-t border-[var(--border-color)] bg-[var(--bg-secondary)] px-3 py-2.5"
+        className="shrink-0 flex w-full items-center gap-1.5 border-t border-[var(--border-color)] bg-[var(--bg-secondary)] px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:gap-2 sm:px-3 sm:pt-2.5 sm:pb-[max(0.625rem,env(safe-area-inset-bottom))]"
       >
         <button
           type="button"
           disabled
           title="Media uploads are currently disabled"
-          className="rounded-lg p-2 text-[var(--text-muted)] opacity-40 cursor-not-allowed"
+          className="hidden sm:inline-flex shrink-0 rounded-lg p-2 text-[var(--text-muted)] opacity-40 cursor-not-allowed"
         >
           <Paperclip size={18} />
         </button>
@@ -356,7 +360,7 @@ export function ChatRoom({ chat, currentUser, identity }: ChatRoomProps) {
           type="button"
           onClick={() => setIsDisappearing(!isDisappearing)}
           title="24h disappearing message"
-          className={`rounded-lg p-2 transition ${
+          className={`shrink-0 rounded-lg p-2 transition ${
             isDisappearing
               ? 'bg-[var(--accent)]/20 text-[var(--accent)]'
               : 'text-[var(--text-muted)] hover:bg-[var(--bg-tertiary)]'
@@ -368,6 +372,7 @@ export function ChatRoom({ chat, currentUser, identity }: ChatRoomProps) {
         <input
           value={input}
           disabled={!isRoomKeyReady}
+          onFocus={() => setTimeout(() => scrollToBottom('auto'), 120)}
           onChange={(e) => {
             setInput(e.target.value);
             sendTyping(Boolean(e.target.value.trim()));
@@ -379,13 +384,14 @@ export function ChatRoom({ chat, currentUser, identity }: ChatRoomProps) {
                 ? 'Edit your message...'
                 : 'Type an encrypted message...'
           }
-          className="flex-1 rounded-xl border border-[var(--border-color)] bg-[var(--bg-tertiary)] px-3.5 py-2 text-sm outline-none focus:border-[var(--accent)] disabled:opacity-50"
+          className="min-w-0 flex-1 rounded-xl border border-[var(--border-color)] bg-[var(--bg-tertiary)] px-3 py-2 text-[15px] leading-snug outline-none focus:border-[var(--accent)] disabled:opacity-50 sm:text-sm"
         />
 
         <button
           type="submit"
+          aria-label="Send message"
           disabled={!input.trim() || !isRoomKeyReady}
-          className="rounded-xl bg-[var(--accent)] p-2.5 text-white transition hover:bg-[var(--accent-hover)] disabled:opacity-40"
+          className="shrink-0 flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--accent)] text-white transition hover:bg-[var(--accent-hover)] disabled:opacity-40"
         >
           <Send size={17} />
         </button>

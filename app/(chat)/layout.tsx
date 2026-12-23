@@ -81,9 +81,9 @@ export default function ChatLayout({ children }: { children: ReactNode }) {
 
   return (
     <E2EEProvider value={e2ee}>
-      <div className="flex h-dvh w-full overflow-hidden bg-[var(--bg-primary)]">
+      <div className="flex h-full min-h-0 w-full overflow-hidden bg-[var(--bg-primary)]">
         {/* On mobile: show sidebar only when no chatId is selected */}
-        <div className={`${chatId ? 'hidden md:flex' : 'flex w-full md:w-auto'} h-full`}>
+        <div className={`${chatId ? 'hidden md:flex' : 'flex w-full md:w-auto'} h-full min-h-0`}>
           <Sidebar
             currentUser={currentUser}
             chats={chats}
@@ -93,7 +93,7 @@ export default function ChatLayout({ children }: { children: ReactNode }) {
         </div>
 
         {/* Main content */}
-        <main className={`${chatId ? 'flex' : 'hidden md:flex'} h-full flex-1 overflow-hidden`}>
+        <main className={`${chatId ? 'flex' : 'hidden md:flex'} h-full min-h-0 min-w-0 flex-1 overflow-hidden`}>
           {children}
         </main>
 

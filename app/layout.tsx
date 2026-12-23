@@ -18,13 +18,15 @@ export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   maximumScale: 1,
+  viewportFit: 'cover',
+  interactiveWidget: 'resizes-content',
   themeColor: '#0b1120',
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" data-theme="dark" suppressHydrationWarning>
-      <body className="h-dvh overflow-hidden antialiased">
+      <body className="h-[var(--app-height)] w-full overflow-hidden antialiased">
         <Providers>{children}</Providers>
       </body>
     </html>

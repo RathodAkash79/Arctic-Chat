@@ -81,8 +81,8 @@ export default function WorkspacePage() {
   };
 
   return (
-    <div className="flex h-dvh flex-col bg-[var(--bg-primary)]">
-      <header className="flex items-center justify-between border-b border-[var(--border-color)] bg-[var(--bg-secondary)] px-4 py-3">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[var(--bg-primary)]">
+      <header className="shrink-0 flex items-center justify-between border-b border-[var(--border-color)] bg-[var(--bg-secondary)] px-4 py-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
         <div className="flex items-center gap-3">
           <Link href="/" className="rounded-lg p-1.5 hover:bg-[var(--bg-tertiary)]">
             <ArrowLeft size={18} />

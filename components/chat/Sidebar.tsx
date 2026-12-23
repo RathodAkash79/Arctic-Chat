@@ -49,9 +49,9 @@ export function Sidebar({ currentUser, chats, onSignOut, onTogglePin }: SidebarP
   const canAdmin = currentUser && currentUser.role_weight >= ADMIN_MIN_WEIGHT;
 
   return (
-    <aside className="flex h-full w-full flex-col border-r border-[var(--border-color)] bg-[var(--bg-secondary)] md:w-80 lg:w-88">
+    <aside className="flex h-full min-h-0 w-full flex-col overflow-hidden border-r border-[var(--border-color)] bg-[var(--bg-secondary)] md:w-80 lg:w-88">
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-[var(--border-color)] px-4 py-3">
+      <div className="shrink-0 flex items-center justify-between border-b border-[var(--border-color)] px-4 py-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--accent)]/20 text-sm font-bold text-[var(--accent)]">
             {currentUser?.display_name?.[0]?.toUpperCase() || 'A'}
@@ -142,7 +142,7 @@ export function Sidebar({ currentUser, chats, onSignOut, onTogglePin }: SidebarP
       </div>
 
       {/* Chat List */}
-      <div className="flex-1 overflow-y-auto px-2 pb-4">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-2 pb-4">
         {filteredChats.length === 0 ? (
           <p className="px-3 py-8 text-center text-xs text-[var(--text-muted)]">
             No conversations yet. Start a DM or group!
@@ -202,7 +202,7 @@ export function Sidebar({ currentUser, chats, onSignOut, onTogglePin }: SidebarP
       </div>
 
       {/* Footer Sign Out */}
-      <div className="border-t border-[var(--border-color)] p-3">
+      <div className="shrink-0 border-t border-[var(--border-color)] p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         <button
           onClick={onSignOut}
           className="flex w-full items-center justify-center gap-2 rounded-lg py-2 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)] hover:text-red-400"
