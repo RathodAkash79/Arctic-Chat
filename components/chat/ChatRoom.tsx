@@ -13,17 +13,21 @@ import {
   X,
   Check,
   Paperclip,
+  Lock,
+  ShieldAlert,
 } from 'lucide-react';
 import { useMessages } from '@/hooks/useMessages';
 import { useUIStore } from '@/store/useUIStore';
+import type { StoredIdentity } from '@/lib/e2eeStorage';
 import type { ChatListItem, Message, User } from '@/types';
 
 interface ChatRoomProps {
   chat: ChatListItem;
   currentUser: User;
+  identity: StoredIdentity | null;
 }
 
-export function ChatRoom({ chat, currentUser }: ChatRoomProps) {
+export function ChatRoom({ chat, currentUser, identity }: ChatRoomProps) {
   const router = useRouter();
   const [input, setInput] = useState('');
   const [replyTo, setReplyTo] = useState<Message | null>(null);
@@ -44,11 +48,12 @@ export function ChatRoom({ chat, currentUser }: ChatRoomProps) {
     hasMore,
     isFetchingMore,
     fetchMore,
+    isRoomKeyReady,
     sendMessage,
     editMessage,
     deleteMessage,
     sendTyping,
-  } = useMessages(chat.id, currentUser);
+  } = useMessages(chat, currentUser, identity);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -111,7 +116,18 @@ export function ChatRoom({ chat, currentUser }: ChatRoomProps) {
             <ArrowLeft size={20} />
           </button>
           <div className="min-w-0">
-            <h2 className="truncate text-sm font-semibold">{title}</h2>
+            <div className="flex items-center gap-1.5">
+              <h2 className="truncate text-sm font-semibold">{title}</h2>
+              {isRoomKeyReady ? (
+                <span title={`End-to-End Encrypted (Key v${chat.key_version || 1})`}>
+                  <Lock size={12} className="shrink-0 text-emerald-400" />
+                </span>
+              ) : (
+                <span title="Waiting for room encryption key">
+                  <ShieldAlert size={12} className="shrink-0 text-amber-400" />
+                </span>
+              )}
+            </div>
             <p className="text-[11px] text-[var(--text-muted)]">
               {typingUsers.length > 0
                 ? 'Typing...'
@@ -135,6 +151,18 @@ export function ChatRoom({ chat, currentUser }: ChatRoomProps) {
           <Info size={18} />
         </button>
       </header>
+
+      {/* Pending key banner */}
+      {!isRoomKeyReady && (
+        <div className="flex items-center gap-2 border-b border-amber-500/20 bg-amber-500/10 px-4 py-2 text-xs text-amber-300">
+          <ShieldAlert size={14} className="shrink-0" />
+          <span>
+            {!identity
+              ? 'Unlock your Encryption PIN to read and send messages.'
+              : 'Waiting for a chat member with the room key to come online and share it with you.'}
+          </span>
+        </div>
+      )}
 
       {/* Messages */}
       <div
@@ -162,7 +190,7 @@ export function ChatRoom({ chat, currentUser }: ChatRoomProps) {
           </p>
         ) : messages.length === 0 ? (
           <p className="py-12 text-center text-xs text-[var(--text-muted)]">
-            No messages yet. Say hello!
+            No messages yet. All messages here are end-to-end encrypted.
           </p>
         ) : (
           messages.map((msg) => {
@@ -339,17 +367,24 @@ export function ChatRoom({ chat, currentUser }: ChatRoomProps) {
 
         <input
           value={input}
+          disabled={!isRoomKeyReady}
           onChange={(e) => {
             setInput(e.target.value);
             sendTyping(Boolean(e.target.value.trim()));
           }}
-          placeholder={editingMsg ? 'Edit your message...' : 'Type a message...'}
-          className="flex-1 rounded-xl border border-[var(--border-color)] bg-[var(--bg-tertiary)] px-3.5 py-2 text-sm outline-none focus:border-[var(--accent)]"
+          placeholder={
+            !isRoomKeyReady
+              ? 'Encryption key pending...'
+              : editingMsg
+                ? 'Edit your message...'
+                : 'Type an encrypted message...'
+          }
+          className="flex-1 rounded-xl border border-[var(--border-color)] bg-[var(--bg-tertiary)] px-3.5 py-2 text-sm outline-none focus:border-[var(--accent)] disabled:opacity-50"
         />
 
         <button
           type="submit"
-          disabled={!input.trim()}
+          disabled={!input.trim() || !isRoomKeyReady}
           className="rounded-xl bg-[var(--accent)] p-2.5 text-white transition hover:bg-[var(--accent-hover)] disabled:opacity-40"
         >
           <Send size={17} />

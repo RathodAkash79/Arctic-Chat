@@ -8,31 +8,75 @@ import {
   type InfiniteData,
 } from '@tanstack/react-query';
 import { createClient } from '@/lib/supabase/client';
-import { encryptMessage, decryptMessage } from '@/lib/crypto';
+import { decryptMessage as decryptLegacyPassphrase } from '@/lib/crypto';
+import {
+  encryptChatMessage,
+  decryptChatMessage,
+  safeRandomUUID,
+} from '@/lib/e2ee';
+import {
+  resolveActiveChatKey,
+  resolveChatKeyForVersion,
+  syncChatRoomKeys,
+} from '@/lib/chatKeys';
+import type { StoredIdentity } from '@/lib/e2eeStorage';
 import { useUIStore } from '@/store/useUIStore';
-import type { Message, MentionedUser, User } from '@/types';
+import type { ChatListItem, Message, MentionedUser, User } from '@/types';
 
 const PAGE_SIZE = 30;
 
-async function decryptList(rows: Message[]): Promise<Message[]> {
-  return Promise.all(
-    rows.map(async (m) => ({
-      ...m,
-      text: m.is_deleted ? '[deleted]' : await decryptMessage(m.text),
-    }))
-  );
-}
-
-export function useMessages(chatId: string | null, currentUser: User | null) {
+export function useMessages(
+  chat: ChatListItem | null,
+  currentUser: User | null,
+  identity: StoredIdentity | null
+) {
   const supabase = createClient();
   const queryClient = useQueryClient();
   const setTypingForChat = useUIStore((s) => s.setTypingForChat);
   const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
 
+  const chatId = chat?.id ?? null;
+  const myParticipant = chat?.participants.find((p) => p.user_id === currentUser?.id);
+  const myEncryptedChatKey = myParticipant?.encrypted_chat_key ?? null;
+  const activeKeyVersion = myParticipant?.key_version || chat?.key_version || 1;
+
   const queryKey = ['messages', chatId];
 
-  const messagesQuery = useInfiniteQuery<Message[], Error, InfiniteData<Message[]>, (string | null)[], string | null>({
+  const getKeyForVersion = useCallback(
+    async (version: number): Promise<CryptoKey | null> => {
+      if (!chat || !currentUser || !identity) return null;
+      return resolveChatKeyForVersion(supabase, chat, currentUser.id, identity, version);
+    },
+    [chat, currentUser, identity, supabase]
+  );
+
+  const decryptBatch = useCallback(
+    async (rows: Message[]): Promise<Message[]> => {
+      if (!chatId) return rows;
+      return Promise.all(
+        rows.map(async (m) => {
+          if (m.is_deleted) return { ...m, text: '[deleted]' };
+          const res = await decryptChatMessage(
+            m.text,
+            getKeyForVersion,
+            chatId,
+            decryptLegacyPassphrase
+          );
+          return { ...m, text: res.text };
+        })
+      );
+    },
+    [chatId, getKeyForVersion]
+  );
+
+  const messagesQuery = useInfiniteQuery<
+    Message[],
+    Error,
+    InfiniteData<Message[]>,
+    (string | null)[],
+    string | null
+  >({
     queryKey,
     enabled: Boolean(chatId),
     initialPageParam: null,
@@ -53,7 +97,7 @@ export function useMessages(chatId: string | null, currentUser: User | null) {
       const { data, error } = await q;
       if (error) throw error;
 
-      const decrypted = await decryptList((data || []) as Message[]);
+      const decrypted = await decryptBatch((data || []) as Message[]);
       return decrypted.reverse();
     },
     getNextPageParam: (lastPage) => {
@@ -62,7 +106,23 @@ export function useMessages(chatId: string | null, currentUser: User | null) {
     },
   });
 
-  // Realtime INSERT/UPDATE + Typing broadcast
+  // Re-decrypt messages whenever identity unlocks or our encrypted_chat_key arrives/rotates
+  useEffect(() => {
+    if (!chatId) return;
+    queryClient.invalidateQueries({ queryKey: ['messages', chatId] });
+  }, [chatId, identity?.publicKeyB64, myEncryptedChatKey, activeKeyVersion, queryClient]);
+
+  // Also ensure peers receive room keys when viewing this chat
+  useEffect(() => {
+    if (!chat || !currentUser || !identity) return;
+    syncChatRoomKeys(supabase, chat, currentUser.id, identity).then((synced) => {
+      if (synced) {
+        queryClient.invalidateQueries({ queryKey: ['chats', currentUser.id] });
+      }
+    });
+  }, [chat, currentUser, identity, queryClient, supabase]);
+
+  // Realtime INSERT/UPDATE + participant key changes + Typing broadcast
   useEffect(() => {
     if (!chatId || !currentUser) return;
 
@@ -91,7 +151,16 @@ export function useMessages(chatId: string | null, currentUser: User | null) {
             },
             async (payload) => {
               const raw = payload.new as Message;
-              const decryptedText = raw.is_deleted ? '[deleted]' : await decryptMessage(raw.text);
+              let decryptedText = '[deleted]';
+              if (!raw.is_deleted) {
+                const dec = await decryptChatMessage(
+                  raw.text,
+                  getKeyForVersion,
+                  chatId,
+                  decryptLegacyPassphrase
+                );
+                decryptedText = dec.text;
+              }
               const { data: sender } = await supabase
                 .from('users')
                 .select('id, display_name, pfp_url, role, role_weight')
@@ -132,7 +201,16 @@ export function useMessages(chatId: string | null, currentUser: User | null) {
             },
             async (payload) => {
               const raw = payload.new as Message;
-              const decryptedText = raw.is_deleted ? '[deleted]' : await decryptMessage(raw.text);
+              let decryptedText = '[deleted]';
+              if (!raw.is_deleted) {
+                const dec = await decryptChatMessage(
+                  raw.text,
+                  getKeyForVersion,
+                  chatId,
+                  decryptLegacyPassphrase
+                );
+                decryptedText = dec.text;
+              }
               queryClient.setQueryData<InfiniteData<Message[]>>(queryKey, (old) => {
                 if (!old) return old;
                 return {
@@ -146,6 +224,18 @@ export function useMessages(chatId: string | null, currentUser: User | null) {
                   ),
                 };
               });
+            }
+          )
+          .on(
+            'postgres_changes',
+            {
+              event: '*',
+              schema: 'public',
+              table: 'chat_participants',
+              filter: `chat_id=eq.${chatId}`,
+            },
+            () => {
+              queryClient.invalidateQueries({ queryKey: ['chats', currentUser.id] });
             }
           )
           .on('broadcast', { event: 'typing' }, ({ payload }) => {
@@ -178,7 +268,7 @@ export function useMessages(chatId: string | null, currentUser: User | null) {
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chatId, currentUser?.id]);
+  }, [chatId, currentUser?.id, getKeyForVersion]);
 
   const sendTyping = useCallback(
     (isTyping: boolean) => {
@@ -215,16 +305,32 @@ export function useMessages(chatId: string | null, currentUser: User | null) {
       mentions?: MentionedUser[];
       isDisappearing?: boolean;
     }) => {
-      if (!chatId || !currentUser) throw new Error('No active chat');
+      if (!chat || !chatId || !currentUser) throw new Error('No active chat');
+      if (!identity) {
+        throw new Error('Unlock your E2EE PIN before sending messages.');
+      }
 
-      const id = crypto.randomUUID();
-      const encrypted = await encryptMessage(text);
+      const chatKey = await resolveActiveChatKey(chat, currentUser.id, identity);
+      if (!chatKey) {
+        throw new Error(
+          'Waiting for room encryption key. Ask a member to open the chat to share the key.'
+        );
+      }
+
+      const id = safeRandomUUID();
+      const encrypted = await encryptChatMessage(text, chatKey, chatId, activeKeyVersion);
+      const encryptedPreview = await encryptChatMessage(
+        text.slice(0, 120),
+        chatKey,
+        chatId,
+        activeKeyVersion
+      );
       const now = new Date().toISOString();
       const expiresAt = isDisappearing
         ? new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
         : null;
 
-      // Optimistic append
+      // Optimistic append (plaintext locally, ciphertext never leaves client)
       const optimistic: Message = {
         id,
         chat_id: chatId,
@@ -275,8 +381,6 @@ export function useMessages(chatId: string | null, currentUser: User | null) {
         throw error;
       }
 
-      // Update chat preview (encrypted if passphrase is active)
-      const encryptedPreview = await encryptMessage(text.slice(0, 120));
       await supabase
         .from('chats')
         .update({ last_message: encryptedPreview, last_message_time: now })
@@ -288,7 +392,14 @@ export function useMessages(chatId: string | null, currentUser: User | null) {
 
   const editMessage = useMutation({
     mutationFn: async ({ messageId, newText }: { messageId: string; newText: string }) => {
-      const encrypted = await encryptMessage(newText);
+      if (!chat || !chatId || !currentUser || !identity) {
+        throw new Error('Unlock your E2EE PIN first.');
+      }
+      const chatKey = await resolveActiveChatKey(chat, currentUser.id, identity);
+      if (!chatKey) {
+        throw new Error('Room encryption key not ready.');
+      }
+      const encrypted = await encryptChatMessage(newText, chatKey, chatId, activeKeyVersion);
       const { error } = await supabase
         .from('messages')
         .update({ text: encrypted, edited_at: new Date().toISOString() })
@@ -315,6 +426,7 @@ export function useMessages(chatId: string | null, currentUser: User | null) {
     hasMore: Boolean(messagesQuery.hasNextPage),
     isFetchingMore: messagesQuery.isFetchingNextPage,
     fetchMore: messagesQuery.fetchNextPage,
+    isRoomKeyReady: Boolean(identity && myEncryptedChatKey),
     sendMessage,
     editMessage,
     deleteMessage,

@@ -45,12 +45,20 @@ export interface User {
   email: string;
   display_name: string;
   pfp_url: string;
+  public_key: string | null;
   role: UserRole;
   role_weight: number;
   status: UserStatus;
   timeout_until: string | null;
   last_seen: string | null;
   created_at: string;
+}
+
+export interface UserKeyBackup {
+  user_id: string;
+  encrypted_private_key: string;
+  key_salt: string;
+  updated_at: string;
 }
 
 export interface Chat {
@@ -63,6 +71,7 @@ export interface Chat {
   last_message_time: string | null;
   pinned_message_id: string | null;
   slowmode_seconds: number;
+  key_version: number;
   created_at: string;
 }
 
@@ -72,8 +81,18 @@ export interface ChatParticipant {
   group_role: GroupRole;
   is_pinned: boolean;
   nickname: string | null;
+  encrypted_chat_key: string | null;
+  key_version: number;
   joined_at: string;
   user?: User;
+}
+
+export interface ChatKeyBackup {
+  chat_id: string;
+  user_id: string;
+  key_version: number;
+  encrypted_chat_key: string;
+  created_at: string;
 }
 
 export interface ChatListItem extends Chat {

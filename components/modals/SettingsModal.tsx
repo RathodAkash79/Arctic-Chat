@@ -1,10 +1,10 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { X } from 'lucide-react';
+import { X, Lock } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { useUIStore } from '@/store/useUIStore';
-import { getPassphrase, setPassphrase, clearPassphrase } from '@/lib/crypto';
+import { useE2EEContext } from '@/components/providers/E2EEProvider';
 import type { Theme, User } from '@/types';
 
 interface SettingsModalProps {
@@ -18,9 +18,11 @@ export function SettingsModal({ currentUser, onProfileUpdated }: SettingsModalPr
   const setOpen = useUIStore((s) => s.setSettingsOpen);
   const theme = useUIStore((s) => s.theme);
   const setTheme = useUIStore((s) => s.setTheme);
+  const { fingerprint, changePin, lockDevice } = useE2EEContext();
 
   const [displayName, setDisplayName] = useState('');
-  const [passphraseInput, setPassphraseInput] = useState('');
+  const [currentPin, setCurrentPin] = useState('');
+  const [newPin, setNewPin] = useState('');
   const [feedback, setFeedback] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
@@ -28,7 +30,8 @@ export function SettingsModal({ currentUser, onProfileUpdated }: SettingsModalPr
 
   useEffect(() => {
     if (currentUser) setDisplayName(currentUser.display_name);
-    setPassphraseInput(getPassphrase() || '');
+    setCurrentPin('');
+    setNewPin('');
     setStatusMsg('');
     setErrorMsg('');
   }, [currentUser, isOpen]);
@@ -66,15 +69,22 @@ export function SettingsModal({ currentUser, onProfileUpdated }: SettingsModalPr
     }
   };
 
-  const saveEncryption = () => {
+  const handleChangePin = async () => {
     setErrorMsg('');
-    if (passphraseInput.trim()) {
-      setPassphrase(passphraseInput.trim());
-      setStatusMsg('Encryption passphrase updated.');
-    } else {
-      clearPassphrase();
-      setStatusMsg('Encryption passphrase cleared.');
+    setStatusMsg('');
+    try {
+      await changePin(currentPin, newPin);
+      setCurrentPin('');
+      setNewPin('');
+      setStatusMsg('Encryption PIN updated without losing existing chat keys.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to change PIN.');
     }
+  };
+
+  const handleLock = async () => {
+    await lockDevice();
+    setOpen(false);
   };
 
   const sendFeedback = async () => {
@@ -146,7 +156,7 @@ export function SettingsModal({ currentUser, onProfileUpdated }: SettingsModalPr
         {/* Security */}
         <div className="space-y-2">
           <label className="text-xs font-semibold uppercase text-[var(--text-muted)]">
-            Security
+            Account Security
           </label>
           <button
             onClick={sendPasswordReset}
@@ -178,24 +188,48 @@ export function SettingsModal({ currentUser, onProfileUpdated }: SettingsModalPr
           </div>
         </div>
 
-        {/* Encryption */}
-        <div className="space-y-2">
-          <label className="text-xs font-semibold uppercase text-[var(--text-muted)]">
-            Encryption Passphrase (Optional)
-          </label>
-          <div className="flex gap-2">
+        {/* End-to-End Encryption */}
+        <div className="space-y-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--bg-primary)] p-3">
+          <div className="flex items-center justify-between">
+            <span className="flex items-center gap-1.5 text-xs font-semibold uppercase text-emerald-400">
+              <Lock size={12} />
+              End-to-End Encryption
+            </span>
+            {fingerprint && (
+              <span className="font-mono text-[10px] text-[var(--text-muted)]">
+                {fingerprint}
+              </span>
+            )}
+          </div>
+          <div className="grid grid-cols-2 gap-2">
             <input
               type="password"
-              value={passphraseInput}
-              onChange={(e) => setPassphraseInput(e.target.value)}
-              placeholder="Shared team passphrase"
-              className="flex-1 rounded-lg border border-[var(--border-color)] bg-[var(--bg-tertiary)] px-3 py-2 text-sm outline-none"
+              value={currentPin}
+              onChange={(e) => setCurrentPin(e.target.value)}
+              placeholder="Current PIN"
+              className="rounded-lg border border-[var(--border-color)] bg-[var(--bg-tertiary)] px-2.5 py-1.5 text-xs outline-none"
             />
+            <input
+              type="password"
+              value={newPin}
+              onChange={(e) => setNewPin(e.target.value)}
+              placeholder="New PIN (6+ chars)"
+              className="rounded-lg border border-[var(--border-color)] bg-[var(--bg-tertiary)] px-2.5 py-1.5 text-xs outline-none"
+            />
+          </div>
+          <div className="flex gap-2">
             <button
-              onClick={saveEncryption}
-              className="rounded-lg bg-[var(--bg-tertiary)] px-3 py-2 text-xs font-semibold hover:bg-[var(--accent)] hover:text-white"
+              onClick={handleChangePin}
+              disabled={!currentPin || newPin.trim().length < 6}
+              className="flex-1 rounded-lg bg-[var(--bg-tertiary)] py-1.5 text-xs font-semibold hover:bg-[var(--accent)] hover:text-white disabled:opacity-40"
             >
-              Apply
+              Change PIN
+            </button>
+            <button
+              onClick={handleLock}
+              className="rounded-lg border border-[var(--border-color)] px-3 py-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-amber-400"
+            >
+              Lock Device
             </button>
           </div>
         </div>

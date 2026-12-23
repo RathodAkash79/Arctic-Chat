@@ -3,13 +3,16 @@
 import { useEffect, type ReactNode } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
+import { useE2EE } from '@/hooks/useE2EE';
 import { useChats } from '@/hooks/useChats';
 import { usePresence } from '@/hooks/usePresence';
 import { useUIStore } from '@/store/useUIStore';
+import { E2EEProvider } from '@/components/providers/E2EEProvider';
 import { Sidebar } from '@/components/chat/Sidebar';
 import { NewChatModal } from '@/components/modals/NewChatModal';
 import { CreateGroupModal } from '@/components/modals/CreateGroupModal';
 import { SettingsModal } from '@/components/modals/SettingsModal';
+import { E2EEGateModal } from '@/components/modals/E2EEGateModal';
 
 export default function ChatLayout({ children }: { children: ReactNode }) {
   const params = useParams<{ chatId?: string }>();
@@ -17,7 +20,11 @@ export default function ChatLayout({ children }: { children: ReactNode }) {
   const chatId = params?.chatId ?? null;
 
   const { currentUser, isLoading, error, refetchUser, signOut } = useCurrentUser();
-  const { chats, togglePin } = useChats(currentUser?.id, { subscribe: true });
+  const e2ee = useE2EE(currentUser, refetchUser);
+  const { chats, togglePin } = useChats(currentUser?.id, {
+    subscribe: true,
+    identity: e2ee.identity,
+  });
   usePresence(currentUser?.id);
 
   const setActiveChatId = useUIStore((s) => s.setActiveChatId);
@@ -73,25 +80,28 @@ export default function ChatLayout({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className="flex h-dvh w-full overflow-hidden bg-[var(--bg-primary)]">
-      {/* On mobile: show sidebar only when no chatId is selected */}
-      <div className={`${chatId ? 'hidden md:flex' : 'flex w-full md:w-auto'} h-full`}>
-        <Sidebar
-          currentUser={currentUser}
-          chats={chats}
-          onSignOut={signOut}
-          onTogglePin={(id, pinned) => togglePin.mutate({ chatId: id, pinned })}
-        />
+    <E2EEProvider value={e2ee}>
+      <div className="flex h-dvh w-full overflow-hidden bg-[var(--bg-primary)]">
+        {/* On mobile: show sidebar only when no chatId is selected */}
+        <div className={`${chatId ? 'hidden md:flex' : 'flex w-full md:w-auto'} h-full`}>
+          <Sidebar
+            currentUser={currentUser}
+            chats={chats}
+            onSignOut={signOut}
+            onTogglePin={(id, pinned) => togglePin.mutate({ chatId: id, pinned })}
+          />
+        </div>
+
+        {/* Main content */}
+        <main className={`${chatId ? 'flex' : 'hidden md:flex'} h-full flex-1 overflow-hidden`}>
+          {children}
+        </main>
+
+        <NewChatModal currentUser={currentUser} />
+        <CreateGroupModal currentUser={currentUser} />
+        <SettingsModal currentUser={currentUser} onProfileUpdated={() => refetchUser()} />
+        <E2EEGateModal onSignOut={signOut} />
       </div>
-
-      {/* Main content */}
-      <main className={`${chatId ? 'flex' : 'hidden md:flex'} h-full flex-1 overflow-hidden`}>
-        {children}
-      </main>
-
-      <NewChatModal currentUser={currentUser} />
-      <CreateGroupModal currentUser={currentUser} />
-      <SettingsModal currentUser={currentUser} onProfileUpdated={() => refetchUser()} />
-    </div>
+    </E2EEProvider>
   );
 }

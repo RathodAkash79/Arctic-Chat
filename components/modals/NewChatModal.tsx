@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { X, Search } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { useUIStore } from '@/store/useUIStore';
+import { useE2EEContext } from '@/components/providers/E2EEProvider';
 import { useChats } from '@/hooks/useChats';
 import type { User } from '@/types';
 
@@ -13,7 +14,8 @@ export function NewChatModal({ currentUser }: { currentUser: User | null }) {
   const supabase = createClient();
   const isOpen = useUIStore((s) => s.isNewChatOpen);
   const setOpen = useUIStore((s) => s.setNewChatOpen);
-  const { createDM } = useChats(currentUser?.id);
+  const { identity } = useE2EEContext();
+  const { createDM } = useChats(currentUser?.id, { identity });
 
   const [query, setQuery] = useState('');
   const [users, setUsers] = useState<User[]>([]);
@@ -104,15 +106,20 @@ export function NewChatModal({ currentUser }: { currentUser: User | null }) {
                 key={u.id}
                 disabled={createDM.isPending}
                 onClick={() => handleSelect(u)}
-                className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left hover:bg-[var(--bg-tertiary)] disabled:opacity-50"
+                className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-left hover:bg-[var(--bg-tertiary)] disabled:opacity-50"
               >
-                <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--accent)]/20 text-xs font-bold text-[var(--accent)]">
-                  {u.display_name[0]?.toUpperCase()}
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--accent)]/20 text-xs font-bold text-[var(--accent)]">
+                    {u.display_name[0]?.toUpperCase()}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium">{u.display_name}</p>
+                    <p className="truncate text-xs text-[var(--text-muted)]">{u.email}</p>
+                  </div>
                 </div>
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium">{u.display_name}</p>
-                  <p className="truncate text-xs text-[var(--text-muted)]">{u.email}</p>
-                </div>
+                <span className="shrink-0 text-[10px] font-medium text-[var(--text-muted)]">
+                  {u.public_key ? '🔒 E2EE' : 'No PIN yet'}
+                </span>
               </button>
             ))
           )}

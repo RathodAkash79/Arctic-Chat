@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { X, Check } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { useUIStore } from '@/store/useUIStore';
+import { useE2EEContext } from '@/components/providers/E2EEProvider';
 import { useChats } from '@/hooks/useChats';
 import type { User } from '@/types';
 
@@ -13,7 +14,8 @@ export function CreateGroupModal({ currentUser }: { currentUser: User | null }) 
   const supabase = createClient();
   const isOpen = useUIStore((s) => s.isNewGroupOpen);
   const setOpen = useUIStore((s) => s.setNewGroupOpen);
-  const { createGroup } = useChats(currentUser?.id);
+  const { identity } = useE2EEContext();
+  const { createGroup } = useChats(currentUser?.id, { identity });
 
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -126,8 +128,13 @@ export function CreateGroupModal({ currentUser }: { currentUser: User | null }) 
                     active ? 'bg-[var(--accent)]/15' : 'hover:bg-[var(--bg-tertiary)]'
                   }`}
                 >
-                  <span>{u.display_name}</span>
-                  {active && <Check size={15} className="text-[var(--accent)]" />}
+                  <span className="truncate">{u.display_name}</span>
+                  <span className="flex items-center gap-2 shrink-0">
+                    <span className="text-[10px] text-[var(--text-muted)]">
+                      {u.public_key ? '🔒 E2EE' : 'No PIN yet'}
+                    </span>
+                    {active && <Check size={15} className="text-[var(--accent)]" />}
+                  </span>
                 </button>
               );
             })

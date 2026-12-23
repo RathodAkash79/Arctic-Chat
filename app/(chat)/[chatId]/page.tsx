@@ -3,6 +3,7 @@
 import { useParams } from 'next/navigation';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useChats } from '@/hooks/useChats';
+import { useE2EEContext } from '@/components/providers/E2EEProvider';
 import { useUIStore } from '@/store/useUIStore';
 import { ChatRoom } from '@/components/chat/ChatRoom';
 import { InfoPanel } from '@/components/chat/InfoPanel';
@@ -10,7 +11,8 @@ import { InfoPanel } from '@/components/chat/InfoPanel';
 export default function ChatPage() {
   const { chatId } = useParams<{ chatId: string }>();
   const { currentUser, isLoading: loadingUser } = useCurrentUser();
-  const { chats, isLoading: loadingChats } = useChats(currentUser?.id);
+  const { identity } = useE2EEContext();
+  const { chats, isLoading: loadingChats } = useChats(currentUser?.id, { identity });
   const isRightPanelOpen = useUIStore((s) => s.isRightPanelOpen);
 
   if (loadingUser || loadingChats) {
@@ -32,8 +34,10 @@ export default function ChatPage() {
 
   return (
     <div className="flex h-full w-full overflow-hidden">
-      <ChatRoom chat={chat} currentUser={currentUser} />
-      {isRightPanelOpen && <InfoPanel chat={chat} />}
+      <ChatRoom chat={chat} currentUser={currentUser} identity={identity} />
+      {isRightPanelOpen && (
+        <InfoPanel chat={chat} currentUser={currentUser} identity={identity} />
+      )}
     </div>
   );
 }

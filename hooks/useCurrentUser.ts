@@ -2,6 +2,7 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createClient } from '@/lib/supabase/client';
+import { clearDeviceIdentityKey } from '@/lib/e2eeStorage';
 import type { User } from '@/types';
 
 export function useCurrentUser() {
@@ -32,6 +33,7 @@ export function useCurrentUser() {
   });
 
   const signOut = async () => {
+    await clearDeviceIdentityKey();
     await supabase.auth.signOut();
     queryClient.clear();
     window.location.assign('/auth/login');
